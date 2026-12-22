@@ -1,0 +1,896 @@
+import React, { useState } from 'react';
+import {
+  Database,
+  Download,
+  Flame,
+  Moon,
+  Printer,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Smartphone,
+  Sun,
+  UserPlus,
+  Wand2,
+} from 'lucide-react';
+import { hasPermission, roleLabel } from '../core/auth';
+import { buildOrangeMoneyUssd } from '../core/ussd';
+import type { AppDatabase, BackupSnapshot, RestaurantConfig, Role, StaffUser } from '../core/types';
+import { exportDatabaseBackupJson } from '../services/exports';
+import { InlineAlert, StatusLabel } from '../components/StatusLabel';
+import { LegalPrivacyModal, type LegalTab } from '../components/LegalPrivacyModal';
+
+interface PosSettingsViewProps {
+  db: AppDatabase;
+  currentUser: StaffUser;
+  batteryLowSimulated: boolean;
+  onToggleBatteryLow: () => void;
+  onUpdateConfig: (patch: Partial<RestaurantConfig>) => void;
+  onSaveUser: (payload: {
+    id?: string;
+    name: string;
+    role: Exclude<Role, 'client'>;
+    pin?: string;
+    active: boolean;
+  }) => void;
+  onCreateBackup: (label: string) => void;
+  onRestoreBackup: (snapshot: BackupSnapshot) => void;
+  onSwitchWriterDevice: (device: 'PC' | 'TEL') => void;
+  onOpenWizard: () => void;
+  onSimulateHeartbeatLoss: () => void;
+  onRestoreHeartbeat: () => void;
+  onOpenSharePwa?: () => void;
+  onResetToEmpty?: () => void;
+}
+
+export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
+  db,
+  currentUser,
+  batteryLowSimulated,
+  onToggleBatteryLow,
+  onUpdateConfig,
+  onSaveUser,
+  onCreateBackup,
+  onRestoreBackup,
+  onSwitchWriterDevice,
+  onOpenWizard,
+  onSimulateHeartbeatLoss,
+  onRestoreHeartbeat,
+  onOpenSharePwa,
+  onResetToEmpty,
+}) => {
+  const canManageUsers = hasPermission(currentUser.role, 'manage_users');
+  const canViewLogs =
+    hasPermission(currentUser.role, 'view_backups_logs') || currentUser.role === 'gerant';
+
+  const [form, setForm] = useState<RestaurantConfig>(db.restaurant);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalTab>('privacy');
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserRole, setNewUserRole] = useState<Exclude<Role, 'client'>>('caissier');
+  const [newUserPin, setNewUserPin] = useState('');
+  const [activeTab, setActiveTab] = useState<'general' | 'payments' | 'users' | 'system'>('general');
+
+  const ussdPreview = buildOrangeMoneyUssd(form, 2500);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateConfig({
+      ...form,
+      logoText: (form.logoText || form.name.slice(0, 2)).toUpperCase().slice(0, 3),
+    });
+    setSavedMsg('Réglages enregistrés et appliqués immédiatement.');
+    setTimeout(() => setSavedMsg(null), 2500);
+  };
+
+  const handleAddUser = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUserName.trim() || !/^\d{4}$/.test(newUserPin)) return;
+    onSaveUser({
+      name: newUserName.trim(),
+      role: newUserRole,
+      pin: newUserPin,
+      active: true,
+    });
+    setNewUserName('');
+    setNewUserPin('');
+    setSavedMsg('Compte utilisateur ajouté.');
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">Réglages</h2>
+          <p className="text-sm text-[#475569] dark:text-[#94A3B8]">
+            Rien n’est figé : nom, couleur, livraison, seuils, Orange Money et sauvegardes.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onUpdateConfig({ surgeMode: !db.restaurant.surgeMode })}
+          className={`inline-flex min-h-[48px] items-center gap-2 rounded-xl border px-4 text-sm font-bold transition ${
+            db.restaurant.surgeMode
+              ? 'border-[#F59F00] bg-[#F59F00] text-[#0F172A]'
+              : 'border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]'
+          }`}
+        >
+          <Flame className="h-4 w-4" aria-hidden="true" />
+          <span>
+            Mode affluence (+{db.restaurant.surgeExtraMinutes} min) :{' '}
+            {db.restaurant.surgeMode ? 'ACTIF' : 'Inactif'}
+          </span>
+        </button>
+      </div>
+
+      {savedMsg && <InlineAlert tone="success" title={savedMsg} />}
+
+      <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#E2E8F0] bg-white p-1 dark:border-[#334155] dark:bg-[#111827]">
+        {(
+          [
+            ['general', 'Restaurant & horaires'],
+            ['payments', 'Orange Money & seuils'],
+            ['users', 'Utilisateurs'],
+            ['system', 'Sauvegardes & secours'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setActiveTab(id)}
+            className={`min-h-[42px] rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap ${
+              activeTab === id
+                ? 'bg-[#0F172A] text-white dark:bg-[#F8FAFC] dark:text-[#0F172A]'
+                : 'text-[#475569] hover:text-[#0F172A] dark:text-[#94A3B8]'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {(activeTab === 'general' || activeTab === 'payments') && (
+        <form
+          onSubmit={handleSave}
+          className="space-y-6 rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6 dark:border-[#334155] dark:bg-[#111827]"
+        >
+          {activeTab === 'general' && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Nom du restaurant</label>
+                  <input
+                    type="text"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Initiales logo</label>
+                  <input
+                    type="text"
+                    maxLength={3}
+                    value={form.logoText}
+                    onChange={(e) => setForm({ ...form, logoText: e.target.value })}
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm font-bold uppercase dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Téléphone restaurant</label>
+                  <input
+                    type="text"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Horaires d’ouverture</label>
+                  <input
+                    type="text"
+                    value={form.openingHoursLabel}
+                    onChange={(e) => setForm({ ...form, openingHoursLabel: e.target.value })}
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Adresse</label>
+                  <input
+                    type="text"
+                    value={form.address}
+                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Couleur principale</label>
+                  <div className="flex min-h-[46px] items-center gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 dark:border-[#334155] dark:bg-[#1E293B]">
+                    <input
+                      type="color"
+                      value={form.primaryColor}
+                      onChange={(e) => setForm({ ...form, primaryColor: e.target.value })}
+                      className="h-8 w-10 cursor-pointer border-0 bg-transparent"
+                    />
+                    <span className="font-mono-num text-sm">{form.primaryColor}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-4">
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Frais livraison (FCFA)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={100}
+                    value={form.deliveryFee}
+                    onChange={(e) => setForm({ ...form, deliveryFee: Number(e.target.value) })}
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Temps livraison (min)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    value={form.deliveryEstimatedMinutes}
+                    onChange={(e) =>
+                      setForm({ ...form, deliveryEstimatedMinutes: Number(e.target.value) })
+                    }
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Délai annulation (min)</label>
+                  <input
+                    type="number"
+                    min={15}
+                    value={form.cancelDelayMinutes}
+                    onChange={(e) =>
+                      setForm({ ...form, cancelDelayMinutes: Number(e.target.value) })
+                    }
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Objectif du jour (FCFA)</label>
+                  <input
+                    type="number"
+                    min={1000}
+                    step={5000}
+                    value={form.dailySalesGoal}
+                    onChange={(e) => setForm({ ...form, dailySalesGoal: Number(e.target.value) })}
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+              </div>
+
+              {/* Préférences d'interface et imprimante */}
+              <div className="grid gap-3 border-t border-[#E2E8F0] pt-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-[#334155]">
+                <button
+                  type="button"
+                  onClick={() => onUpdateConfig({ isOpen: !db.restaurant.isOpen })}
+                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm font-semibold dark:border-[#334155] dark:bg-[#1E293B]"
+                >
+                  <span>Statut : {db.restaurant.isOpen ? 'Ouvert' : 'Fermé'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateConfig({
+                      themeMode: db.restaurant.themeMode === 'dark' ? 'light' : 'dark',
+                    })
+                  }
+                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm font-semibold dark:border-[#334155] dark:bg-[#1E293B]"
+                >
+                  {db.restaurant.themeMode === 'dark' ? (
+                    <>
+                      <Sun className="h-4 w-4" aria-hidden="true" />
+                      <span>Mode clair</span>
+                    </>
+                  ) : (
+                    <>
+                      <Moon className="h-4 w-4" aria-hidden="true" />
+                      <span>Mode sombre</span>
+                    </>
+                  )}
+                </button>
+                <label className="flex min-h-[48px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm font-medium dark:border-[#334155] dark:bg-[#1E293B]">
+                  <input
+                    type="checkbox"
+                    checked={form.reducedMotion}
+                    onChange={(e) => setForm({ ...form, reducedMotion: e.target.checked })}
+                  />
+                  <span>Réduire les animations</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={onOpenWizard}
+                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm font-semibold dark:border-[#334155] dark:bg-[#1E293B]"
+                >
+                  <Wand2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Assistant 4 étapes</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 border-t border-[#E2E8F0] pt-4 text-sm dark:border-[#334155]">
+                <label className="flex items-center gap-2 font-medium">
+                  <Printer className="h-4 w-4" aria-hidden="true" />
+                  <input
+                    type="checkbox"
+                    checked={form.printerEnabled}
+                    onChange={(e) => setForm({ ...form, printerEnabled: e.target.checked })}
+                  />
+                  <span>Imprimante thermique activée</span>
+                </label>
+                <select
+                  aria-label="Largeur papier imprimante"
+                  value={form.printerPaperWidth}
+                  onChange={(e) =>
+                    setForm({ ...form, printerPaperWidth: Number(e.target.value) as 58 | 80 })
+                  }
+                  className="min-h-[42px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                >
+                  <option value={58}>Papier 58 mm</option>
+                  <option value={80}>Papier 80 mm</option>
+                </select>
+                {!form.printerEnabled && (
+                  <span className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                    Sans imprimante, le ticket s’affiche à l’écran et peut être enregistré en PDF.
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+
+          {activeTab === 'payments' && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-sm font-medium">
+                    Numéro réception Orange Money
+                  </label>
+                  <input
+                    type="text"
+                    value={form.orangeMoneyNumber}
+                    onChange={(e) => setForm({ ...form, orangeMoneyNumber: e.target.value })}
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">
+                    Modèle USSD modifiable
+                  </label>
+                  <input
+                    type="text"
+                    value={form.ussdTemplate}
+                    onChange={(e) => setForm({ ...form, ussdTemplate: e.target.value })}
+                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  />
+                </div>
+              </div>
+              <p className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5 text-xs text-[#475569] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]">
+                Aperçu pour 2 500 FCFA :{' '}
+                <strong className="font-mono-num text-[#0F172A] dark:text-[#F8FAFC]">
+                  {ussdPreview.code}
+                </strong>
+              </p>
+
+              <div className="space-y-3 border-t border-[#E2E8F0] pt-4 dark:border-[#334155]">
+                <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Seuils de paiement à l’avance (tous désactivés au départ)
+                </h3>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#334155] dark:bg-[#1E293B]">
+                    <label className="flex items-center gap-2 text-xs font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={form.thresholds.cartAmount.enabled}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            thresholds: {
+                              ...form.thresholds,
+                              cartAmount: { ...form.thresholds.cartAmount, enabled: e.target.checked },
+                            },
+                          })
+                        }
+                      />
+                      <span>Montant panier (FCFA)</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={500}
+                      step={500}
+                      value={form.thresholds.cartAmount.value}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          thresholds: {
+                            ...form.thresholds,
+                            cartAmount: {
+                              ...form.thresholds.cartAmount,
+                              value: Number(e.target.value),
+                            },
+                          },
+                        })
+                      }
+                      className="mt-2 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-2 font-mono-num text-sm dark:border-[#334155] dark:bg-[#111827]"
+                    />
+                  </div>
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#334155] dark:bg-[#1E293B]">
+                    <label className="flex items-center gap-2 text-xs font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={form.thresholds.itemCount.enabled}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            thresholds: {
+                              ...form.thresholds,
+                              itemCount: { ...form.thresholds.itemCount, enabled: e.target.checked },
+                            },
+                          })
+                        }
+                      />
+                      <span>Nombre d’articles</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={form.thresholds.itemCount.value}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          thresholds: {
+                            ...form.thresholds,
+                            itemCount: {
+                              ...form.thresholds.itemCount,
+                              value: Number(e.target.value),
+                            },
+                          },
+                        })
+                      }
+                      className="mt-2 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-2 font-mono-num text-sm dark:border-[#334155] dark:bg-[#111827]"
+                    />
+                  </div>
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#334155] dark:bg-[#1E293B]">
+                    <label className="flex items-center gap-2 text-xs font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={form.thresholds.pendingOrders.enabled}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            thresholds: {
+                              ...form.thresholds,
+                              pendingOrders: {
+                                ...form.thresholds.pendingOrders,
+                                enabled: e.target.checked,
+                              },
+                            },
+                          })
+                        }
+                      />
+                      <span>Commandes en attente</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={form.thresholds.pendingOrders.value}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          thresholds: {
+                            ...form.thresholds,
+                            pendingOrders: {
+                              ...form.thresholds.pendingOrders,
+                              value: Number(e.target.value),
+                            },
+                          },
+                        })
+                      }
+                      className="mt-2 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-2 font-mono-num text-sm dark:border-[#334155] dark:bg-[#111827]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Mode si seuil dépassé</label>
+                    <select
+                      value={form.prepaymentMode}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          prepaymentMode: e.target.value as 'acompte' | 'totalite',
+                        })
+                      }
+                      className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                    >
+                      <option value="acompte">Acompte ({form.depositPercent}%)</option>
+                      <option value="totalite">Totalité de la commande</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      WhatsApp propriétaire & heure du résumé
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={form.whatsappOwnerNumber}
+                        onChange={(e) =>
+                          setForm({ ...form, whatsappOwnerNumber: e.target.value })
+                        }
+                        className="min-h-[46px] flex-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                      />
+                      <input
+                        type="time"
+                        value={form.whatsappSummaryTime}
+                        onChange={(e) =>
+                          setForm({ ...form, whatsappSummaryTime: e.target.value })
+                        }
+                        className="min-h-[46px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          <button
+            type="submit"
+            className="inline-flex min-h-[52px] items-center gap-2 rounded-xl px-6 text-sm font-bold text-white"
+            style={{ backgroundColor: form.primaryColor || '#E8590C' }}
+          >
+            <Save className="h-4 w-4" aria-hidden="true" />
+            <span>Enregistrer les réglages</span>
+          </button>
+        </form>
+      )}
+
+      {activeTab === 'users' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#111827]">
+            <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+              Comptes du personnel (PIN 4 chiffres haché)
+            </h3>
+            <div className="mt-3 divide-y divide-[#E2E8F0] dark:divide-[#334155]">
+              {db.users.map((u) => (
+                <div key={u.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                  <div>
+                    <p className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{u.name}</p>
+                    <p className="text-xs text-[#475569] dark:text-[#94A3B8]">{roleLabel(u.role)}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusLabel
+                      tone={u.active ? 'success' : 'danger'}
+                      label={u.active ? 'Actif' : 'Désactivé'}
+                    />
+                    {canManageUsers && u.id !== currentUser.id && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSaveUser({
+                            id: u.id,
+                            name: u.name,
+                            role: u.role,
+                            active: !u.active,
+                          })
+                        }
+                        className="min-h-[38px] rounded-lg border border-[#E2E8F0] px-3 text-xs font-semibold hover:bg-[#E2E8F0] dark:border-[#334155]"
+                      >
+                        {u.active ? 'Désactiver' : 'Réactiver'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {canManageUsers && (
+            <form
+              onSubmit={handleAddUser}
+              className="grid gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:grid-cols-4 dark:border-[#334155] dark:bg-[#111827]"
+            >
+              <input
+                type="text"
+                placeholder="Nom complet"
+                required
+                value={newUserName}
+                onChange={(e) => setNewUserName(e.target.value)}
+                className="min-h-[46px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+              />
+              <select
+                value={newUserRole}
+                onChange={(e) => setNewUserRole(e.target.value as Exclude<Role, 'client'>)}
+                className="min-h-[46px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+              >
+                <option value="caissier">Caissier</option>
+                <option value="gerant">Gérant</option>
+                <option value="proprietaire">Propriétaire</option>
+                <option value="admin">Admin technique</option>
+              </select>
+              <input
+                type="text"
+                maxLength={4}
+                pattern="\d{4}"
+                placeholder="PIN 4 chiffres"
+                required
+                value={newUserPin}
+                onChange={(e) => setNewUserPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                className="min-h-[46px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+              />
+              <button
+                type="submit"
+                className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold text-white"
+                style={{ backgroundColor: db.restaurant.primaryColor || '#E8590C' }}
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                <span>Ajouter</span>
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'system' && (
+        <div className="space-y-4">
+          {/* Appareil actif (PC vs Téléphone de secours) & tests de résilience */}
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-4 dark:border-[#334155] dark:bg-[#111827]">
+            <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+              Téléphone de secours et résilience
+            </h3>
+            <p className="text-sm text-[#475569] dark:text-[#94A3B8]">
+              Un seul appareil vend à la fois. L’autre passe automatiquement en lecture seule.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onSwitchWriterDevice('PC')}
+                className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl border px-4 text-sm font-semibold ${
+                  db.restaurant.activeWriterDevice === 'PC'
+                    ? 'border-[#0F172A] bg-[#0F172A] text-white dark:border-[#F8FAFC] dark:bg-[#F8FAFC] dark:text-[#0F172A]'
+                    : 'border-[#E2E8F0] bg-[#F8FAFC] dark:border-[#334155] dark:bg-[#1E293B]'
+                }`}
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                <span>PC Principal actif</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSwitchWriterDevice('TEL')}
+                className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl border px-4 text-sm font-semibold ${
+                  db.restaurant.activeWriterDevice === 'TEL'
+                    ? 'border-[#E8590C] bg-[#E8590C] text-white'
+                    : 'border-[#E2E8F0] bg-[#F8FAFC] dark:border-[#334155] dark:bg-[#1E293B]'
+                }`}
+              >
+                <Smartphone className="h-4 w-4" aria-hidden="true" />
+                <span>Basculer sur téléphone de secours</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-[#E2E8F0] pt-4 dark:border-[#334155]">
+              <button
+                type="button"
+                onClick={onSimulateHeartbeatLoss}
+                className="min-h-[42px] rounded-xl border border-[#F59F00]/50 bg-[#F59F00]/10 px-3 text-xs font-semibold text-[#6F4600] dark:text-[#FFD170]"
+              >
+                Tester coupure signal caisse (&gt;2 min)
+              </button>
+              <button
+                type="button"
+                onClick={onRestoreHeartbeat}
+                className="min-h-[42px] rounded-xl border border-[#2F9E44]/40 bg-[#2F9E44]/10 px-3 text-xs font-semibold text-[#1F6F2E] dark:text-[#7DE090]"
+              >
+                Rétablir signal caisse
+              </button>
+              <button
+                type="button"
+                onClick={onToggleBatteryLow}
+                className="min-h-[42px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-semibold dark:border-[#334155] dark:bg-[#1E293B]"
+              >
+                {batteryLowSimulated ? 'Arrêter alerte batterie' : 'Tester alerte batterie basse'}
+              </button>
+            </div>
+          </div>
+
+          {/* Sauvegardes */}
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-4 dark:border-[#334155] dark:bg-[#111827]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Sauvegardes locales ({db.backups.length})
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onCreateBackup(`Manuelle ${new Date().toLocaleTimeString('fr-FR')}`)}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-semibold dark:border-[#334155] dark:bg-[#1E293B]"
+                >
+                  <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sauvegarder</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportDatabaseBackupJson(db)}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-semibold dark:border-[#334155] dark:bg-[#1E293B]"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Exporter JSON</span>
+                </button>
+              </div>
+            </div>
+
+            {db.backups.length === 0 ? (
+              <p className="text-sm text-[#475569] dark:text-[#94A3B8]">
+                Aucune sauvegarde disponible pour le moment.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
+                {db.backups.slice(0, 6).map((b) => (
+                  <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                    <div>
+                      <p className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{b.label}</p>
+                      <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                        {new Date(b.createdAt).toLocaleString('fr-FR')} · {b.kind}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onRestoreBackup(b)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#E2E8F0] px-3 text-xs font-semibold hover:bg-[#E2E8F0] dark:border-[#334155]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Restaurer</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Journal d'audit */}
+          {canViewLogs && (
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#111827]">
+              <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Journal d’audit récent
+              </h3>
+              <div className="mt-3 max-h-60 space-y-2 overflow-y-auto text-xs">
+                {db.auditLogs.slice(0, 25).map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#E2E8F0] pb-2 dark:border-[#334155]"
+                  >
+                    <div>
+                      <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{log.action}</strong>
+                      <span className="ml-2 text-[#475569] dark:text-[#94A3B8]">{log.details}</span>
+                    </div>
+                    <span className="font-mono-num text-[#475569] dark:text-[#94A3B8]">
+                      {new Date(log.createdAt).toLocaleTimeString('fr-FR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                      {log.userName ? ` · ${log.userName}` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {onResetToEmpty && canManageUsers && (
+            <div className="rounded-2xl border border-[#E03131]/35 bg-[#E03131]/5 p-5 space-y-3">
+              <h3 className="text-base font-bold text-[#B42323] dark:text-[#FF9B9B]">
+                Remettre l’application à zéro
+              </h3>
+              <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                Efface les données locales de cet appareil (plats, ventes, réglages, comptes) et relance l’assistant de premier démarrage.
+              </p>
+              {!confirmReset ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(true)}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E03131]/40 bg-white px-4 text-xs font-bold text-[#B42323] hover:bg-[#E03131]/10 dark:bg-[#111827] dark:text-[#FF9B9B]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Réinitialiser à zéro</span>
+                </button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmReset(false);
+                      onResetToEmpty();
+                    }}
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#E03131] px-4 text-xs font-bold text-white"
+                  >
+                    <span>Confirmer la remise à zéro</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    className="inline-flex min-h-[42px] items-center rounded-xl border border-[#E2E8F0] bg-white px-4 text-xs font-semibold text-[#0F172A] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+                  >
+                    Annuler
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {onOpenSharePwa && (
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-3 dark:border-[#334155] dark:bg-[#111827]">
+              <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Lien PWA client, QR code & Cloud Firebase
+              </h3>
+              <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                Partagez le lien de commande de votre boutique, activez la synchronisation temps réel et retrouvez les instructions pour l’installateur PC Windows (<strong>.exe</strong>).
+              </p>
+              <button
+                type="button"
+                onClick={onOpenSharePwa}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-xs font-bold text-white"
+                style={{ backgroundColor: db.restaurant.primaryColor || '#E8590C' }}
+              >
+                <Smartphone className="h-4 w-4" aria-hidden="true" />
+                <span>Ouvrir le lien PWA & synchronisation</span>
+              </button>
+            </div>
+          )}
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-3 dark:border-[#334155] dark:bg-[#111827]">
+            <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+              Confidentialité, mentions légales & concepteur
+            </h3>
+            <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+              Innova Group v2.0 — Logiciel de caisse et application client conçus par{' '}
+              <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                Sawadogo Ange Stéphane
+              </strong>{' '}
+              (Ouagadougou, Burkina Faso).
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setLegalTab('privacy');
+                  setLegalOpen(true);
+                }}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-xs font-semibold text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Politique de confidentialité</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLegalTab('terms');
+                  setLegalOpen(true);
+                }}
+                className="inline-flex min-h-[42px] items-center rounded-xl border border-[#E2E8F0] bg-white px-4 text-xs font-semibold text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+              >
+                Conditions & mentions légales
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <LegalPrivacyModal
+        open={legalOpen}
+        initialTab={legalTab}
+        restaurantName={db.restaurant.name}
+        restaurantPhone={db.restaurant.phone}
+        primaryColor={db.restaurant.primaryColor || '#E8590C'}
+        onClose={() => setLegalOpen(false)}
+      />
+    </div>
+  );
+};

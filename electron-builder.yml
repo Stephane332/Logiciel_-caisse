@@ -1,0 +1,33 @@
+appId: com.innovagroup.pos
+productName: Innova Group
+copyright: "© 2026 Sawadogo Ange Stéphane — Innova Group"
+directories:
+  output: release
+files:
+  - dist/**/*
+  - electron/**/*
+  - public/pwa-512x512.png
+  - public/pwa-192x192.png
+  - package.json
+extraMetadata:
+  name: innova-group-pos
+  productName: Innova Group
+  version: 2.0.0
+  description: Caisse hors ligne et gestion fast-food Innova Group
+  author: Sawadogo Ange Stéphane <stephanesawdogo@gmail.com>
+  main: electron/main.cjs
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: public/pwa-512x512.png
+  artifactName: Innova-Group-Setup-${version}.exe
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Innova Group Caisse
+  deleteAppDataOnUninstall: false

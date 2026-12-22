@@ -1,0 +1,501 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Filet de sécurité global (refus par défaut)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitives réutilisables ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'stephanesawdogo@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isRestaurantOwner(restaurantId) {
+      return isVerifiedEmail() &&
+        exists(/databases/$(database)/documents/restaurants/$(restaurantId)) &&
+        get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidColor(color) {
+      return color is string && color.size() >= 4 && color.size() <= 7 && color.matches('^#[0-9a-fA-F]{3,6}$');
+    }
+
+    function isValidDayKey(dayKey) {
+      return dayKey is string && dayKey.size() == 10 && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidRestaurant(data, restaurantId) {
+      return data.keys().hasAll([
+          'restaurantId', 'ownerUid', 'name', 'logoText', 'primaryColor',
+          'isOpen', 'deliveryFee', 'deliveryEstimatedMinutes',
+          'cancelDelayMinutes', 'firmReservationGraceMinutes',
+          'surgeMode', 'surgeExtraMinutes', 'prepaymentMode',
+          'depositPercent', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'restaurantId', 'ownerUid', 'name', 'tagline', 'logoText',
+          'primaryColor', 'phone', 'address', 'heroImageUrl',
+          'openingHoursLabel', 'isOpen', 'deliveryFee',
+          'deliveryEstimatedMinutes', 'cancelDelayMinutes',
+          'firmReservationGraceMinutes', 'surgeMode', 'surgeExtraMinutes',
+          'orangeMoneyNumber', 'orangeMoneyMerchantCode', 'ussdTemplate',
+          'prepaymentMode', 'depositPercent', 'heartbeatAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.restaurantId) && data.restaurantId == restaurantId &&
+        isValidId(data.ownerUid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.logoText is string && data.logoText.size() >= 1 && data.logoText.size() <= 3 &&
+        isValidColor(data.primaryColor) &&
+        data.isOpen is bool &&
+        data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 100000 &&
+        data.deliveryEstimatedMinutes is number && data.deliveryEstimatedMinutes >= 5 && data.deliveryEstimatedMinutes <= 300 &&
+        data.cancelDelayMinutes is number && data.cancelDelayMinutes >= 5 && data.cancelDelayMinutes <= 1440 &&
+        data.firmReservationGraceMinutes is number && data.firmReservationGraceMinutes >= 0 && data.firmReservationGraceMinutes <= 120 &&
+        data.surgeMode is bool &&
+        data.surgeExtraMinutes is number && data.surgeExtraMinutes >= 0 && data.surgeExtraMinutes <= 120 &&
+        data.prepaymentMode in ['acompte', 'totalite'] &&
+        data.depositPercent is number && data.depositPercent >= 0 && data.depositPercent <= 100 &&
+        isValidOptionalString(data, 'tagline', 160) &&
+        isValidOptionalString(data, 'phone', 30) &&
+        isValidOptionalString(data, 'address', 160) &&
+        isValidOptionalString(data, 'heroImageUrl', 512) &&
+        isValidOptionalString(data, 'openingHoursLabel', 60) &&
+        isValidOptionalString(data, 'orangeMoneyNumber', 30) &&
+        isValidOptionalString(data, 'orangeMoneyMerchantCode', 30) &&
+        isValidOptionalString(data, 'ussdTemplate', 80) &&
+        isValidOptionalString(data, 'heartbeatAt', 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data, restaurantId, categoryId) {
+      return data.keys().hasAll(['id', 'restaurantId', 'name', 'sortOrder', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'restaurantId', 'name', 'sortOrder', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == categoryId &&
+        isValidId(data.restaurantId) && data.restaurantId == restaurantId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMenuItem(data, restaurantId, productId) {
+      return data.keys().hasAll([
+          'id', 'restaurantId', 'categoryId', 'name', 'price',
+          'prepMinutes', 'resellable', 'trackStock', 'lowStockThreshold',
+          'manualSoldOut', 'active', 'accentTone', 'iconKey',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'restaurantId', 'categoryId', 'name', 'description',
+          'price', 'prepMinutes', 'resellable', 'trackStock',
+          'lowStockThreshold', 'manualSoldOut', 'active', 'accentTone',
+          'iconKey', 'imageUrl', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) && data.id == productId &&
+        isValidId(data.restaurantId) && data.restaurantId == restaurantId &&
+        isValidId(data.categoryId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidOptionalString(data, 'description', 240) &&
+        data.price is number && data.price >= 0 && data.price <= 5000000 &&
+        data.prepMinutes is number && data.prepMinutes >= 0 && data.prepMinutes <= 240 &&
+        data.resellable is bool &&
+        data.trackStock is bool &&
+        data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 10000 &&
+        data.manualSoldOut is bool &&
+        data.active is bool &&
+        data.accentTone in ['orange', 'amber', 'terracotta', 'olive', 'espresso', 'cream'] &&
+        data.iconKey in ['burger', 'chicken', 'fries', 'wrap', 'drink', 'sauce', 'dessert', 'combo'] &&
+        isValidOptionalString(data, 'imageUrl', 512) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data, restaurantId, orderId) {
+      return data.keys().hasAll([
+          'id', 'restaurantId', 'ticketNumber', 'source', 'type',
+          'status', 'dayKey', 'subtotal', 'deliveryFee', 'creditApplied',
+          'total', 'lines', 'payments', 'requiresPrepayment', 'requiredAmount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'restaurantId', 'ticketNumber', 'source', 'type',
+          'status', 'dayKey', 'subtotal', 'deliveryFee', 'creditApplied',
+          'total', 'lines', 'payments', 'customerDeviceId', 'customerName',
+          'customerPhone', 'pickupTimeIso', 'deliveryDescription',
+          'deliveryLat', 'deliveryLng', 'requiresPrepayment', 'requiredAmount',
+          'lateReported', 'soldToCounterCustomer', 'cancelReason',
+          'cancelledBy', 'cashierName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) && data.id == orderId &&
+        isValidId(data.restaurantId) && data.restaurantId == restaurantId &&
+        data.ticketNumber is string && data.ticketNumber.size() >= 4 && data.ticketNumber.size() <= 24 &&
+        data.source in ['PC', 'TEL', 'APP'] &&
+        data.type in ['sur_place', 'a_emporter', 'livraison'] &&
+        data.status in ['en_attente_paiement', 'en_attente', 'acceptee', 'prete', 'remise', 'annulee'] &&
+        isValidDayKey(data.dayKey) &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 50000000 &&
+        data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 100000 &&
+        data.creditApplied is number && data.creditApplied >= 0 && data.creditApplied <= 50000000 &&
+        data.total is number && data.total >= 0 && data.total <= 50000000 &&
+        data.lines is list && data.lines.size() > 0 && data.lines.size() <= 40 && data.lines[0] is map &&
+        data.payments is list && data.payments.size() <= 10 && (data.payments.size() == 0 || data.payments[0] is map) &&
+        data.requiresPrepayment is bool &&
+        data.requiredAmount is number && data.requiredAmount >= 0 && data.requiredAmount <= 50000000 &&
+        isValidOptionalString(data, 'customerDeviceId', 128) &&
+        isValidOptionalString(data, 'customerName', 80) &&
+        isValidOptionalString(data, 'customerPhone', 30) &&
+        isValidOptionalString(data, 'pickupTimeIso', 40) &&
+        isValidOptionalString(data, 'deliveryDescription', 280) &&
+        isValidOptionalNumber(data, 'deliveryLat', -90, 90) &&
+        isValidOptionalNumber(data, 'deliveryLng', -180, 180) &&
+        isValidOptionalBool(data, 'lateReported') &&
+        isValidOptionalBool(data, 'soldToCounterCustomer') &&
+        isValidOptionalString(data, 'cancelReason', 200) &&
+        isValidOptionalString(data, 'cancelledBy', 80) &&
+        isValidOptionalString(data, 'cashierName', 80) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrderStatus(data, restaurantId, orderId) {
+      return data.keys().hasAll([
+          'orderId', 'restaurantId', 'ticketNumber', 'status',
+          'lateReported', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderId', 'restaurantId', 'ticketNumber', 'status',
+          'pickupTimeIso', 'lateReported', 'soldToCounterCustomer',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.orderId) && data.orderId == orderId &&
+        isValidId(data.restaurantId) && data.restaurantId == restaurantId &&
+        data.ticketNumber is string && data.ticketNumber.size() >= 4 && data.ticketNumber.size() <= 24 &&
+        data.status in ['en_attente_paiement', 'en_attente', 'acceptee', 'prete', 'remise', 'annulee'] &&
+        data.lateReported is bool &&
+        isValidOptionalString(data, 'pickupTimeIso', 40) &&
+        isValidOptionalBool(data, 'soldToCounterCustomer') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data, restaurantId, expenseId) {
+      return data.keys().hasAll(['id', 'restaurantId', 'dayKey', 'amount', 'label', 'category', 'source', 'userName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'restaurantId', 'dayKey', 'amount', 'label', 'category', 'source', 'userName', 'createdAt']) &&
+        isValidId(data.id) && data.id == expenseId &&
+        isValidId(data.restaurantId) && data.restaurantId == restaurantId &&
+        isValidDayKey(data.dayKey) &&
+        data.amount is number && data.amount > 0 && data.amount <= 50000000 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 140 &&
+        data.category in ['approvisionnement', 'transport', 'salaire', 'electricite', 'autre'] &&
+        data.source in ['caisse', 'orange_money'] &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSession(data, restaurantId, sessionId) {
+      return data.keys().hasAll(['id', 'restaurantId', 'dayKey', 'status', 'openingFloat', 'openedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'restaurantId', 'dayKey', 'status', 'openingFloat',
+          'countedCash', 'expectedCash', 'cashGap', 'gapReason',
+          'openedBy', 'closedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) && data.id == sessionId &&
+        isValidId(data.restaurantId) && data.restaurantId == restaurantId &&
+        isValidDayKey(data.dayKey) &&
+        data.status in ['open', 'closed'] &&
+        data.openingFloat is number && data.openingFloat >= 0 && data.openingFloat <= 50000000 &&
+        isValidOptionalNumber(data, 'countedCash', 0, 50000000) &&
+        isValidOptionalNumber(data, 'expectedCash', -50000000, 50000000) &&
+        isValidOptionalNumber(data, 'cashGap', -50000000, 50000000) &&
+        isValidOptionalString(data, 'gapReason', 200) &&
+        data.openedBy is string && data.openedBy.size() >= 1 && data.openedBy.size() <= 80 &&
+        isValidOptionalString(data, 'closedBy', 80) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- /admins/{uid} ---
+    match /admins/{uid} {
+      allow get: if isVerifiedEmail() && isValidId(uid) && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // --- /restaurants/{restaurantId} ---
+    match /restaurants/{restaurantId} {
+      // Lecture publique de la fiche vitrine par ID exact (aucune PII client)
+      allow get: if isValidId(restaurantId);
+      // Liste strictement bornée aux restaurants possédés par le gérant connecté
+      allow list: if isVerifiedEmail() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isVerifiedEmail() &&
+        isValidId(restaurantId) &&
+        isValidRestaurant(incoming(), restaurantId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidRestaurant(incoming(), restaurantId) &&
+        isVerifiedEmail() &&
+        isValidId(restaurantId) &&
+        incoming().restaurantId == existing().restaurantId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid && (
+            // Action: signal heartbeat caisse PC
+            incoming().diff(existing()).affectedKeys().hasOnly(['heartbeatAt', 'updatedAt']) ||
+            // Action: mise à jour des réglages / identité / mode affluence
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'tagline', 'logoText', 'primaryColor', 'phone', 'address',
+              'heroImageUrl', 'openingHoursLabel', 'isOpen', 'deliveryFee',
+              'deliveryEstimatedMinutes', 'cancelDelayMinutes',
+              'firmReservationGraceMinutes', 'surgeMode', 'surgeExtraMinutes',
+              'orangeMoneyNumber', 'orangeMoneyMerchantCode', 'ussdTemplate',
+              'prepaymentMode', 'depositPercent', 'heartbeatAt', 'updatedAt'
+            ])
+          ))
+        );
+
+      allow delete: if false;
+
+      // --- Catégories ---
+      match /categories/{categoryId} {
+        allow get: if isValidId(restaurantId) && isValidId(categoryId);
+        allow list: if resource.data.restaurantId == restaurantId;
+
+        allow create: if isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(categoryId) &&
+          isValidCategory(incoming(), restaurantId, categoryId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+
+        allow update: if isValidCategory(incoming(), restaurantId, categoryId) &&
+          isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(categoryId) &&
+          incoming().id == existing().id &&
+          incoming().restaurantId == existing().restaurantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sortOrder', 'active', 'updatedAt']) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+
+        allow delete: if false;
+      }
+
+      // --- Catalogue menu ---
+      match /menu/{productId} {
+        allow get: if isValidId(restaurantId) && isValidId(productId);
+        allow list: if resource.data.restaurantId == restaurantId;
+
+        allow create: if isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(productId) &&
+          isValidMenuItem(incoming(), restaurantId, productId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+
+        allow update: if isValidMenuItem(incoming(), restaurantId, productId) &&
+          isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(productId) &&
+          incoming().id == existing().id &&
+          incoming().restaurantId == existing().restaurantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'categoryId', 'name', 'description', 'price', 'prepMinutes',
+            'resellable', 'trackStock', 'lowStockThreshold', 'manualSoldOut',
+            'active', 'accentTone', 'iconKey', 'imageUrl', 'updatedAt'
+          ]) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+
+        allow delete: if false;
+      }
+
+      // --- Commandes complètes (PII isolée : lecture strictement réservée au restaurant) ---
+      match /orders/{orderId} {
+        allow get: if isValidId(restaurantId) && isValidId(orderId) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow list: if (isAdmin() || isRestaurantOwner(restaurantId)) &&
+          resource.data.restaurantId == restaurantId;
+
+        allow create: if isValidId(restaurantId) && isValidId(orderId) &&
+          isValidOrder(incoming(), restaurantId, orderId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/restaurants/$(restaurantId)) &&
+          (
+            // Voie 1 : Restaurant propriétaire ou admin synchronisant une vente PC/TEL/APP
+            (isVerifiedEmail() && (isAdmin() || isRestaurantOwner(restaurantId))) ||
+            // Voie 2 : Client PWA passant une commande APP atomique avec sa projection orderStatus
+            (
+              incoming().source == 'APP' &&
+              incoming().status in ['en_attente', 'en_attente_paiement'] &&
+              incoming().creditApplied == 0 &&
+              incoming().total == incoming().subtotal + incoming().deliveryFee &&
+              existsAfter(/databases/$(database)/documents/restaurants/$(restaurantId)/orderStatus/$(orderId))
+            )
+          );
+
+        allow update: if isValidOrder(incoming(), restaurantId, orderId) &&
+          isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(orderId) &&
+          incoming().id == existing().id &&
+          incoming().restaurantId == existing().restaurantId &&
+          incoming().ticketNumber == existing().ticketNumber &&
+          incoming().source == existing().source &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isRestaurantOwner(restaurantId) &&
+              !(existing().status in ['remise', 'annulee']) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'payments', 'updatedAt', 'soldToCounterCustomer']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'cancelledBy', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['lateReported', 'pickupTimeIso', 'updatedAt'])
+              )
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // --- Projection publique de suivi de commande (ZÉRO PII) ---
+      match /orderStatus/{orderId} {
+        allow get: if isValidId(restaurantId) && isValidId(orderId);
+        allow list: if (isAdmin() || isRestaurantOwner(restaurantId)) &&
+          resource.data.restaurantId == restaurantId;
+
+        allow create: if isValidId(restaurantId) && isValidId(orderId) &&
+          isValidOrderStatus(incoming(), restaurantId, orderId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/restaurants/$(restaurantId)/orders/$(orderId));
+
+        allow update: if isValidOrderStatus(incoming(), restaurantId, orderId) &&
+          isValidId(restaurantId) && isValidId(orderId) &&
+          incoming().orderId == existing().orderId &&
+          incoming().restaurantId == existing().restaurantId &&
+          incoming().ticketNumber == existing().ticketNumber &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isVerifiedEmail() &&
+              isRestaurantOwner(restaurantId) &&
+              !(existing().status in ['remise', 'annulee']) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pickupTimeIso', 'lateReported', 'soldToCounterCustomer', 'updatedAt'])
+            ) ||
+            (
+              // Client signalant un retard (+10 min) une seule fois
+              existing().lateReported == false &&
+              incoming().lateReported == true &&
+              !(existing().status in ['remise', 'annulee']) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['lateReported', 'pickupTimeIso', 'updatedAt'])
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // --- Dépenses journalières (propriétaire/admin uniquement) ---
+      match /expenses/{expenseId} {
+        allow get: if isValidId(restaurantId) && isValidId(expenseId) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow list: if (isAdmin() || isRestaurantOwner(restaurantId)) &&
+          resource.data.restaurantId == restaurantId;
+
+        allow create: if isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(expenseId) &&
+          isValidExpense(incoming(), restaurantId, expenseId) &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+
+        allow update, delete: if false;
+      }
+
+      // --- Sessions & clôtures journalières ---
+      match /sessions/{sessionId} {
+        allow get: if isValidId(restaurantId) && isValidId(sessionId) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow list: if (isAdmin() || isRestaurantOwner(restaurantId)) &&
+          resource.data.restaurantId == restaurantId;
+
+        allow create: if isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(sessionId) &&
+          isValidSession(incoming(), restaurantId, sessionId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+
+        allow update: if isValidSession(incoming(), restaurantId, sessionId) &&
+          isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(sessionId) &&
+          incoming().id == existing().id &&
+          incoming().restaurantId == existing().restaurantId &&
+          incoming().dayKey == existing().dayKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isRestaurantOwner(restaurantId) &&
+              existing().status == 'open' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'countedCash', 'expectedCash', 'cashGap',
+                'gapReason', 'closedBy', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if false;
+      }
+    }
+  }
+}

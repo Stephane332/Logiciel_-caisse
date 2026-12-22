@@ -1,0 +1,52 @@
+name: Build Windows Installer (.exe)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Récupérer le code source
+        uses: actions/checkout@v4
+
+      - name: Configurer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Installer les dépendances du projet
+        run: npm ci || npm install
+
+      - name: Compiler l’application web (Vite)
+        run: npm run build
+
+      - name: Installer Electron et electron-builder
+        run: npm install --no-save electron@33 electron-builder@25
+
+      - name: Générer l’installateur Windows (.exe)
+        run: npx electron-builder --win nsis --config electron-builder.yml
+
+      - name: Publier l’artefact téléchargeable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Innova-Group-Windows-Installer
+          path: release/*.exe
+          if-no-files-found: error
+
+      - name: Créer une Release GitHub (si tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe

@@ -1,0 +1,612 @@
+{
+  "entities": {
+    "Restaurant": {
+      "title": "Restaurant",
+      "description": "Configuration publique et identité personnalisable d’un restaurant Innova Group.",
+      "type": "object",
+      "properties": {
+        "restaurantId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifiant unique du restaurant."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID Firebase du gérant propriétaire."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nom commercial affiché (Innova Group par défaut)."
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Phrase d’accroche affichée sur la boutique client."
+        },
+        "logoText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3,
+          "description": "Monogramme du restaurant."
+        },
+        "primaryColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{3,6}$",
+          "description": "Couleur principale en hexadécimal."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Téléphone de contact public du comptoir."
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Adresse ou quartier public."
+        },
+        "heroImageUrl": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Chemin ou URL de la photo de couverture."
+        },
+        "openingHoursLabel": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Horaires d’ouverture affichés."
+        },
+        "isOpen": {
+          "type": "boolean",
+          "description": "Statut ouvert ou fermé."
+        },
+        "deliveryFee": {
+          "type": "number",
+          "description": "Frais de livraison en entier FCFA."
+        },
+        "deliveryEstimatedMinutes": {
+          "type": "number",
+          "description": "Temps de livraison estimé en minutes."
+        },
+        "cancelDelayMinutes": {
+          "type": "number",
+          "description": "Délai d’annulation à emporter en minutes."
+        },
+        "firmReservationGraceMinutes": {
+          "type": "number",
+          "description": "Grâce de réservation ferme en minutes."
+        },
+        "surgeMode": {
+          "type": "boolean",
+          "description": "Mode affluence actif."
+        },
+        "surgeExtraMinutes": {
+          "type": "number",
+          "description": "Minutes ajoutées en mode affluence."
+        },
+        "orangeMoneyNumber": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Numéro Orange Money marchand pour USSD."
+        },
+        "orangeMoneyMerchantCode": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Code marchand Orange Money."
+        },
+        "ussdTemplate": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Modèle USSD configurable."
+        },
+        "prepaymentMode": {
+          "type": "string",
+          "enum": ["acompte", "totalite"],
+          "description": "Mode de paiement anticipé."
+        },
+        "depositPercent": {
+          "type": "number",
+          "description": "Pourcentage d’acompte."
+        },
+        "heartbeatAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Dernier signal horodaté de la caisse PC."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Horodatage serveur de création."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Horodatage serveur de mise à jour."
+        }
+      },
+      "required": [
+        "restaurantId",
+        "ownerUid",
+        "name",
+        "logoText",
+        "primaryColor",
+        "isOpen",
+        "deliveryFee",
+        "deliveryEstimatedMinutes",
+        "cancelDelayMinutes",
+        "firmReservationGraceMinutes",
+        "surgeMode",
+        "surgeExtraMinutes",
+        "prepaymentMode",
+        "depositPercent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Catégorie du menu visible sur la caisse et l’application client.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "restaurantId", "name", "sortOrder", "active", "createdAt", "updatedAt"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Produit du menu synchronisé vers l’application client PWA.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "price": {
+          "type": "number"
+        },
+        "prepMinutes": {
+          "type": "number"
+        },
+        "resellable": {
+          "type": "boolean"
+        },
+        "trackStock": {
+          "type": "boolean"
+        },
+        "lowStockThreshold": {
+          "type": "number"
+        },
+        "manualSoldOut": {
+          "type": "boolean"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "accentTone": {
+          "type": "string",
+          "enum": ["orange", "amber", "terracotta", "olive", "espresso", "cream"]
+        },
+        "iconKey": {
+          "type": "string",
+          "enum": ["burger", "chicken", "fries", "wrap", "drink", "sauce", "dessert", "combo"]
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "restaurantId",
+        "categoryId",
+        "name",
+        "price",
+        "prepMinutes",
+        "resellable",
+        "trackStock",
+        "lowStockThreshold",
+        "manualSoldOut",
+        "active",
+        "accentTone",
+        "iconKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Commande complète (contient les coordonnées client — lecture réservée au restaurant).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "source": {
+          "type": "string",
+          "enum": ["PC", "TEL", "APP"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["sur_place", "a_emporter", "livraison"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["en_attente_paiement", "en_attente", "acceptee", "prete", "remise", "annulee"]
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "deliveryFee": {
+          "type": "number"
+        },
+        "creditApplied": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "lines": {
+          "type": "array",
+          "description": "Lignes de commande figées (max 40)."
+        },
+        "payments": {
+          "type": "array",
+          "description": "Paiements associés (max 10)."
+        },
+        "customerDeviceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "pickupTimeIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "deliveryDescription": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "deliveryLat": {
+          "type": "number"
+        },
+        "deliveryLng": {
+          "type": "number"
+        },
+        "requiresPrepayment": {
+          "type": "boolean"
+        },
+        "requiredAmount": {
+          "type": "number"
+        },
+        "lateReported": {
+          "type": "boolean"
+        },
+        "soldToCounterCustomer": {
+          "type": "boolean"
+        },
+        "cancelReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "cancelledBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "cashierName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "restaurantId",
+        "ticketNumber",
+        "source",
+        "type",
+        "status",
+        "dayKey",
+        "subtotal",
+        "deliveryFee",
+        "creditApplied",
+        "total",
+        "lines",
+        "payments",
+        "requiresPrepayment",
+        "requiredAmount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderStatus": {
+      "title": "OrderStatus",
+      "description": "Projection publique sans aucune donnée personnelle permettant le suivi temps réel sur le téléphone du client.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "status": {
+          "type": "string",
+          "enum": ["en_attente_paiement", "en_attente", "acceptee", "prete", "remise", "annulee"]
+        },
+        "pickupTimeIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lateReported": {
+          "type": "boolean"
+        },
+        "soldToCounterCustomer": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderId",
+        "restaurantId",
+        "ticketNumber",
+        "status",
+        "lateReported",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Dépense journalière enregistrée par le restaurant.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "enum": ["approvisionnement", "transport", "salaire", "electricite", "autre"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["caisse", "orange_money"]
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "restaurantId", "dayKey", "amount", "label", "category", "source", "userName", "createdAt"]
+    },
+    "DailySession": {
+      "title": "DailySession",
+      "description": "Session de caisse journalière et clôture verrouillée.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"]
+        },
+        "openingFloat": {
+          "type": "number"
+        },
+        "countedCash": {
+          "type": "number"
+        },
+        "expectedCash": {
+          "type": "number"
+        },
+        "cashGap": {
+          "type": "number"
+        },
+        "gapReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "openedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "closedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "restaurantId", "dayKey", "status", "openingFloat", "openedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/Restaurant" },
+      "description": "Marqueurs d’administration (lecture personnelle uniquement, écriture bloquée côté client)."
+    },
+    "/restaurants/{restaurantId}": {
+      "schema": { "$ref": "#/entities/Restaurant" },
+      "description": "Fiche vitrine publique du restaurant (sans données personnelles client)."
+    },
+    "/restaurants/{restaurantId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Catégories du menu."
+    },
+    "/restaurants/{restaurantId}/menu/{productId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Catalogue public des plats (sans suppression physique)."
+    },
+    "/restaurants/{restaurantId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Commandes privées contenant les coordonnées client (lecture réservée au gérant)."
+    },
+    "/restaurants/{restaurantId}/orderStatus/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderStatus" },
+      "description": "Statut public sans PII pour suivi temps réel par UUID de commande."
+    },
+    "/restaurants/{restaurantId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Dépenses journalières protégées."
+    },
+    "/restaurants/{restaurantId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/DailySession" },
+      "description": "Ouvertures et clôtures journalières verrouillées après fermeture."
+    }
+  }
+}

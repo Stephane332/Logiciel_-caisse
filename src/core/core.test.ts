@@ -1,0 +1,473 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  formatFcfa,
+  computeCashChange,
+  computeOrderTotal,
+  computeSubtotal,
+} from './money';
+import { buildOrangeMoneyUssd } from './ussd';
+import { hashPin, hasPermission, verifyStaffPin } from './auth';
+import {
+  computeMovementStock,
+  detectNegativeStockConflicts,
+  getProductAvailability,
+} from './stock';
+import {
+  applyLateDelay,
+  computeDisplayedPrepMinutes,
+  detectPriceChanges,
+  evaluatePrepaymentRequirement,
+  formatTicketNumber,
+  getReservationPhase,
+  isPaymentPendingAlertOverdue,
+  isPickupTimeValid,
+  isRestaurantResponding,
+  validateBurkinaPhone,
+} from './orders';
+import {
+  buildWhatsappDailySummary,
+  computeCashierOwnMetrics,
+  computeDaySummary,
+  computeExpectedCash,
+  findOpenPreviousDay,
+} from './closing';
+import { buildReceiptText } from './receipt';
+import { buildSeedDatabase } from './seed';
+import type { Order, StockMovement } from './types';
+
+test('money: integer FCFA formatting and change calculation', () => {
+  assert.equal(formatFcfa(2500), '2 500 FCFA');
+  assert.equal(formatFcfa(125000), '125 000 FCFA');
+  assert.equal(formatFcfa(0), '0 FCFA');
+  assert.equal(computeSubtotal([{ unitPrice: 2000, quantity: 3 }]), 6000);
+  assert.equal(computeOrderTotal(6000, 1000, 500), 6500);
+  assert.equal(computeOrderTotal(500, 0, 1000), 0);
+
+  assert.deepEqual(computeCashChange(3500, 5000), {
+    valid: true,
+    change: 1500,
+    missing: 0,
+  });
+  assert.deepEqual(computeCashChange(3500, 2000), {
+    valid: false,
+    change: 0,
+    missing: 1500,
+  });
+});
+
+test('ussd: builds Orange Money code with encoded * and #', () => {
+  const res = buildOrangeMoneyUssd(
+    {
+      orangeMoneyNumber: '76 00 11 22',
+      ussdTemplate: '*144*10*NUMERO*MONTANT#',
+    },
+    3500
+  );
+  assert.equal(res.code, '*144*10*76001122*3500#');
+  assert.equal(res.telUri, 'tel:%2A144%2A10%2A76001122%2A3500%23');
+});
+
+test('auth: PIN verification and RBAC restrictions', () => {
+  const db = buildSeedDatabase('2026-12-21T12:00:00.000Z');
+  const ok = verifyStaffPin(db.users, '1234', db.restaurant.restaurant_id);
+  assert.equal(ok.ok, true);
+  if (ok.ok) assert.equal(ok.user.role, 'caissier');
+
+  const wrong = verifyStaffPin(db.users, '4321', db.restaurant.restaurant_id);
+  assert.deepEqual(wrong, { ok: false, reason: 'wrong_pin' });
+
+  const deactivated = [
+    {
+      ...db.users[0],
+      active: false,
+      pinHash: hashPin('5555', db.restaurant.restaurant_id),
+    },
+  ];
+  assert.deepEqual(
+    verifyStaffPin(deactivated, '5555', db.restaurant.restaurant_id),
+    { ok: false, reason: 'inactive' }
+  );
+
+  // Caissier ne peut ni modifier un prix ni annuler une vente ni voir le tableau global
+  assert.equal(hasPermission('caissier', 'edit_menu_prices'), false);
+  assert.equal(hasPermission('caissier', 'cancel_sale'), false);
+  assert.equal(hasPermission('caissier', 'view_global_dashboard'), false);
+  // Gérant peut annuler et modifier les prix
+  assert.equal(hasPermission('gerant', 'cancel_sale'), true);
+  assert.equal(hasPermission('gerant', 'edit_menu_prices'), true);
+  // Propriétaire ne vend pas
+  assert.equal(hasPermission('proprietaire', 'sell'), false);
+  assert.equal(hasPermission('proprietaire', 'view_global_dashboard'), true);
+  // Admin technique aucune action de vente
+  assert.equal(hasPermission('admin', 'sell'), false);
+});
+
+test('stock: movement sum minus active reservations and conflict detection', () => {
+  const db = buildSeedDatabase('2026-12-21T12:00:00.000Z');
+  const p = db.products.find((x) => x.id === 'prod-9')!; // stock initial = 4
+  assert.equal(computeMovementStock(p.id, db.stockMovements), 4);
+
+  const availBefore = getProductAvailability(p, db.stockMovements, []);
+  assert.equal(availBefore.availableStock, 4);
+  assert.equal(availBefore.isLowStock, true);
+
+  // Réservation de 4 unités via APP
+  const appOrder: Order = {
+    id: 'o-app-res',
+    restaurant_id: db.restaurant.restaurant_id,
+    ticketNumber: 'APP-0099',
+    source: 'APP',
+    type: 'a_emporter',
+    status: 'en_attente',
+    lines: [
+      {
+        id: 'l-1',
+        productId: p.id,
+        productName: p.name,
+        unitPrice: p.price,
+        quantity: 4,
+        prepMinutes: p.prepMinutes,
+        resellable: p.resellable,
+      },
+    ],
+    subtotal: 4000,
+    deliveryFee: 0,
+    creditApplied: 0,
+    total: 4000,
+    payments: [],
+    dayKey: '2026-12-21',
+    requiresPrepayment: false,
+    requiredAmount: 0,
+    createdAt: '2026-12-21T12:00:00.000Z',
+    updatedAt: '2026-12-21T12:00:00.000Z',
+    syncStatus: 'synced',
+  };
+  const availReserved = getProductAvailability(p, db.stockMovements, [appOrder]);
+  assert.equal(availReserved.availableStock, 0);
+  assert.equal(availReserved.isAvailable, false);
+  assert.equal(availReserved.reason, 'out_of_stock');
+
+  // Vente hors ligne qui pousse le stock en négatif
+  const negMove: StockMovement = {
+    id: 'mv-neg',
+    restaurant_id: db.restaurant.restaurant_id,
+    productId: p.id,
+    type: 'sale',
+    quantityDelta: -2,
+    note: 'Vente hors ligne',
+    createdAt: '2026-12-21T12:05:00.000Z',
+  };
+  const conflicts = detectNegativeStockConflicts(
+    [p],
+    [...db.stockMovements, negMove],
+    [appOrder]
+  );
+  assert.equal(conflicts.length, 1);
+  assert.equal(conflicts[0].availableStock, -2);
+  assert.equal(conflicts[0].affectedOrders.length, 1);
+});
+
+test('orders: numbering, prep time, surge mode, reservations, late delay, price change', () => {
+  const db = buildSeedDatabase('2026-12-21T12:00:00.000Z');
+  assert.equal(formatTicketNumber('PC', 1), 'PC-0001');
+  assert.equal(formatTicketNumber('TEL', 42), 'TEL-0042');
+  assert.equal(formatTicketNumber('APP', 120), 'APP-0120');
+
+  // Temps affiché
+  assert.equal(
+    computeDisplayedPrepMinutes('sur_place', [{ prepMinutes: 20 }], db.restaurant),
+    null
+  );
+  assert.equal(
+    computeDisplayedPrepMinutes(
+      'a_emporter',
+      [{ prepMinutes: 8 }, { prepMinutes: 20 }],
+      db.restaurant
+    ),
+    20
+  );
+  assert.equal(
+    computeDisplayedPrepMinutes(
+      'a_emporter',
+      [{ prepMinutes: 8 }, { prepMinutes: 20 }],
+      { ...db.restaurant, surgeMode: true, surgeExtraMinutes: 10 }
+    ),
+    30
+  );
+  assert.equal(
+    computeDisplayedPrepMinutes('livraison', [{ prepMinutes: 5 }], db.restaurant),
+    35
+  );
+
+  // Heure de retrait trop proche refusée
+  assert.equal(
+    isPickupTimeValid('2026-12-21T12:05:00.000Z', '2026-12-21T12:00:00.000Z', 15),
+    false
+  );
+  assert.equal(
+    isPickupTimeValid('2026-12-21T12:20:00.000Z', '2026-12-21T12:00:00.000Z', 15),
+    true
+  );
+
+  // Phases de réservation
+  const baseOrder = {
+    type: 'a_emporter' as const,
+    status: 'en_attente' as const,
+    pickupTimeIso: '2026-12-21T12:30:00.000Z',
+  };
+  assert.equal(
+    getReservationPhase(baseOrder, '2026-12-21T12:35:00.000Z', db.restaurant),
+    'firm'
+  );
+  assert.equal(
+    getReservationPhase(baseOrder, '2026-12-21T12:50:00.000Z', db.restaurant),
+    'grace'
+  );
+  assert.equal(
+    getReservationPhase(baseOrder, '2026-12-21T13:45:00.000Z', db.restaurant),
+    'expired'
+  );
+
+  // Retard utilisable une seule fois
+  const o: Order = { ...db.orders[3], pickupTimeIso: '2026-12-21T12:30:00.000Z', lateReported: false };
+  const late1 = applyLateDelay(o);
+  assert.equal(late1.ok, true);
+  if (late1.ok) {
+    assert.equal(late1.newPickupTimeIso, '2026-12-21T12:40:00.000Z');
+  }
+  const late2 = applyLateDelay({ ...o, lateReported: true });
+  assert.deepEqual(late2, { ok: false, reason: 'already_used' });
+
+  // Alerte 5 min + heartbeat 2 min
+  assert.equal(
+    isPaymentPendingAlertOverdue(
+      {
+        status: 'en_attente_paiement',
+        paymentRequestedAt: '2026-12-21T12:00:00.000Z',
+        createdAt: '2026-12-21T12:00:00.000Z',
+      },
+      '2026-12-21T12:06:00.000Z'
+    ),
+    true
+  );
+  assert.equal(
+    isRestaurantResponding('2026-12-21T11:57:00.000Z', '2026-12-21T12:00:00.000Z'),
+    false
+  );
+  assert.equal(
+    isRestaurantResponding('2026-12-21T11:59:00.000Z', '2026-12-21T12:00:00.000Z'),
+    true
+  );
+
+  // Changement de prix avant validation
+  const changes = detectPriceChanges(
+    [{ id: '1', productId: 'prod-1', productName: 'Classic Burger', unitPrice: 1800, quantity: 1, prepMinutes: 12, resellable: true }],
+    db.products
+  );
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].newPrice, 2000);
+
+  // Téléphone Burkina Faso
+  assert.equal(validateBurkinaPhone('70 45 12 89'), true);
+  assert.equal(validateBurkinaPhone('+226 76 11 22 33'), true);
+  assert.equal(validateBurkinaPhone('1234'), false);
+});
+
+test('orders: prepayment thresholds and non-resellable product', () => {
+  const db = buildSeedDatabase('2026-12-21T12:00:00.000Z');
+  const resellableLine = [
+    { id: '1', productId: 'prod-1', productName: 'Classic Burger', unitPrice: 2000, quantity: 2, prepMinutes: 12, resellable: true },
+  ];
+  // Tous les seuils désactivés au départ
+  const freeEval = evaluatePrepaymentRequirement(resellableLine, 'a_emporter', db.restaurant, 0);
+  assert.equal(freeEval.required, false);
+  assert.equal(freeEval.allowPayOnSite, true);
+
+  // Seuil montant actif
+  const cfgAmount = {
+    ...db.restaurant,
+    prepaymentMode: 'totalite' as const,
+    thresholds: {
+      ...db.restaurant.thresholds,
+      cartAmount: { enabled: true, value: 3000 },
+    },
+  };
+  const blocked = evaluatePrepaymentRequirement(resellableLine, 'a_emporter', cfgAmount, 0);
+  assert.equal(blocked.required, true);
+  assert.equal(blocked.allowPayOnSite, false);
+  assert.equal(blocked.requiredAmount, 4000);
+
+  // Produit non revendable -> acompte obligatoire même sans seuil
+  const nonResellable = [
+    { id: '2', productId: 'prod-6', productName: 'Tacos', unitPrice: 2500, quantity: 1, prepMinutes: 12, resellable: false },
+  ];
+  const nrEval = evaluatePrepaymentRequirement(nonResellable, 'a_emporter', db.restaurant, 0);
+  assert.equal(nrEval.required, true);
+  assert.equal(nrEval.requiredAmount, 1250); // 50% acompte
+});
+
+test('closing: 200 simulated sales with cancellations produce exact totals to the franc', () => {
+  const dayKey = '2026-12-21';
+  const orders: Order[] = [];
+  let expectedCashSales = 0;
+  let expectedOmSales = 0;
+  let expectedCount = 0;
+  let expectedCancelled = 0;
+  let expectedDelivery = 0;
+
+  for (let i = 1; i <= 200; i++) {
+    const isCancelled = i % 17 === 0;
+    const isOm = i % 3 === 0;
+    const subtotal = 1500 + (i % 5) * 500;
+    const deliveryFee = i % 10 === 0 ? 1000 : 0;
+    const total = subtotal + deliveryFee;
+
+    if (isCancelled) {
+      expectedCancelled++;
+    } else {
+      expectedCount++;
+      expectedDelivery += deliveryFee;
+      if (isOm) expectedOmSales += total;
+      else expectedCashSales += total;
+    }
+
+    orders.push({
+      id: `sim-${i}`,
+      restaurant_id: 'rest-1',
+      ticketNumber: formatTicketNumber(i % 4 === 0 ? 'APP' : 'PC', i),
+      source: i % 4 === 0 ? 'APP' : 'PC',
+      type: deliveryFee > 0 ? 'livraison' : 'sur_place',
+      status: isCancelled ? 'annulee' : 'remise',
+      lines: [
+        {
+          id: `sl-${i}`,
+          productId: 'prod-1',
+          productName: 'Classic Burger',
+          unitPrice: subtotal,
+          quantity: 1,
+          prepMinutes: 10,
+          resellable: true,
+        },
+      ],
+      subtotal,
+      deliveryFee,
+      creditApplied: 0,
+      total,
+      payments: isCancelled
+        ? []
+        : [
+            {
+              id: `sp-${i}`,
+              restaurant_id: 'rest-1',
+              orderId: `sim-${i}`,
+              method: isOm ? 'orange_money' : 'especes',
+              amount: total,
+              confirmed: true,
+              createdAt: `${dayKey}T13:00:00.000Z`,
+            },
+          ],
+      cashierId: 'user-cashier-1',
+      cashierName: 'Awa',
+      dayKey,
+      requiresPrepayment: false,
+      requiredAmount: 0,
+      createdAt: `${dayKey}T13:00:00.000Z`,
+      updatedAt: `${dayKey}T13:00:00.000Z`,
+      syncStatus: 'synced',
+    });
+  }
+
+  const expenses = [
+    {
+      id: 'exp-1',
+      restaurant_id: 'rest-1',
+      dayKey,
+      amount: 12000,
+      label: 'Charbon',
+      category: 'approvisionnement' as const,
+      source: 'caisse' as const,
+      userId: 'user-cashier-1',
+      userName: 'Awa',
+      createdAt: `${dayKey}T10:00:00.000Z`,
+    },
+  ];
+  const openingFloat = 20000;
+  const countedCash = computeExpectedCash(openingFloat, expectedCashSales, 12000) - 500;
+
+  const summary = computeDaySummary(dayKey, orders, expenses, {
+    id: 'sess-1',
+    restaurant_id: 'rest-1',
+    dayKey,
+    openingFloat,
+    openedBy: 'Awa',
+    openedAt: `${dayKey}T08:00:00.000Z`,
+    status: 'closed',
+    countedCash,
+    corrections: [],
+  });
+
+  assert.equal(summary.salesCount, expectedCount);
+  assert.equal(summary.cancelledCount, expectedCancelled);
+  assert.equal(summary.cashSales, expectedCashSales);
+  assert.equal(summary.orangeMoneySales, expectedOmSales);
+  assert.equal(summary.deliveryFeesTotal, expectedDelivery);
+  assert.equal(summary.expectedCash, openingFloat + expectedCashSales - 12000);
+  assert.equal(summary.cashGap, -500);
+  assert.equal(
+    summary.dayBalance,
+    expectedCashSales + expectedOmSales - 12000
+  );
+
+  // Une commande APP non payée en attente ne doit pas gonfler le chiffre d'affaires
+  const unpaidAppOrder: Order = {
+    ...orders[0],
+    id: 'unpaid-app',
+    source: 'APP',
+    status: 'en_attente',
+    payments: [],
+    subtotal: 4000,
+    total: 4000,
+  };
+  const summaryWithUnpaid = computeDaySummary(dayKey, [...orders, unpaidAppOrder], expenses);
+  assert.equal(summaryWithUnpaid.revenue, summary.revenue);
+  assert.equal(summaryWithUnpaid.salesCount, summary.salesCount);
+
+  // Résumé WhatsApp ne contient jamais le mot "bénéfice"
+  const wa = buildWhatsappDailySummary(summary, {
+    name: 'La Terrasse Grill',
+    whatsappOwnerNumber: '22670451289',
+  });
+  assert.equal(wa.text.toLowerCase().includes('bénéfice'), false);
+  assert.equal(wa.text.includes('Solde du jour'), true);
+
+  // Caissier voit uniquement ses propres ventes
+  const cashierStats = computeCashierOwnMetrics('user-cashier-1', orders, dayKey, 100000);
+  assert.equal(cashierStats.todayCount, expectedCount);
+
+  // Détection journée précédente non clôturée
+  const unclosed = findOpenPreviousDay(
+    [
+      {
+        id: 'old',
+        restaurant_id: 'rest-1',
+        dayKey: '2026-12-20',
+        openingFloat: 15000,
+        openedBy: 'Awa',
+        openedAt: '2026-12-20T08:00:00.000Z',
+        status: 'open',
+        corrections: [],
+      },
+    ],
+    dayKey
+  );
+  assert.equal(unclosed?.dayKey, '2026-12-20');
+});
+
+test('receipt: never presents ticket as certified electronic invoice', () => {
+  const db = buildSeedDatabase('2026-12-21T12:00:00.000Z');
+  const txt = buildReceiptText(db.orders[0], db.restaurant);
+  assert.equal(txt.includes('PC-0001'), true);
+  assert.equal(txt.includes('Non certifie fiscalement'), true);
+  assert.equal(txt.toLowerCase().includes('facture certifiée'), false);
+});

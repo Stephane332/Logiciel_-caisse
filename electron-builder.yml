@@ -9,6 +9,7 @@ files:
   - public/pwa-512x512.png
   - public/pwa-192x192.png
   - package.json
+  - "!node_modules/**/*"
 extraMetadata:
   name: innova-group-pos
   productName: Innova Group

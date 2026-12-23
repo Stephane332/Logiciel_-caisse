@@ -24,10 +24,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Installer les dépendances du projet
-        run: npm ci || npm install
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Lancer les tests métier et sécurité
         run: npm test
@@ -36,10 +35,10 @@ jobs:
         run: npm run build
 
       - name: Installer Electron et electron-builder
-        run: npm install --no-save electron@33 electron-builder@25
+        run: npm install --no-save --legacy-peer-deps --no-audit --no-fund electron@33 electron-builder@25
 
       - name: Générer l’installateur Windows (.exe)
-        run: npx electron-builder --win nsis --config electron-builder.yml
+        run: npx electron-builder --win nsis --config electron-builder.yml --publish never
 
       - name: Publier l’artefact téléchargeable
         uses: actions/upload-artifact@v4

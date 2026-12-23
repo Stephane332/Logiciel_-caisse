@@ -10,6 +10,11 @@ import {
   getTodayDayKey,
 } from '../core/orders';
 import { buildEmptyDatabase } from '../core/seed';
+import {
+  clearPosIdb,
+  loadDatabaseFromIdb,
+  syncDatabaseDeltaToIdb,
+} from './indexedDbStore';
 import type {
   AppDatabase,
   AppNotification,
@@ -32,6 +37,7 @@ import type {
   StockMovementType,
 } from '../core/types';
 
+export const DB_SCHEMA_VERSION = 2;
 export const STORAGE_DB_KEY = 'fasocaisse_db_v2';
 export const STORAGE_POS_DRAFT_KEY = 'fasocaisse_pos_draft_v2';
 export const STORAGE_CLIENT_PROFILE_KEY = 'fasocaisse_client_profile_v2';
@@ -39,6 +45,34 @@ export const STORAGE_CLIENT_CART_KEY = 'fasocaisse_client_cart_v2';
 export const STORAGE_CLIENT_DEVICE_ID_KEY = 'fasocaisse_client_device_id_v1';
 
 const CHANNEL_NAME = 'fasocaisse_sync_channel';
+let lastPersistedDb: AppDatabase | null = null;
+
+/**
+ * H5 — Migrations numérotées sans perte de données lors des mises à jour.
+ */
+export function migrateDatabase(candidate: AppDatabase): AppDatabase {
+  let next: AppDatabase = { ...candidate };
+  if ((next.schemaVersion || 1) < 2) {
+    next = {
+      ...next,
+      schemaVersion: 2,
+      restaurant: {
+        ...next.restaurant,
+        name: next.restaurant.name?.trim() || 'Innova Group',
+        logoText: next.restaurant.logoText?.trim() || 'IG',
+        whatsappAutomatedEnabled: Boolean(next.restaurant.whatsappAutomatedEnabled),
+      },
+      backups: Array.isArray(next.backups) ? next.backups : [],
+      outbox: Array.isArray(next.outbox) ? next.outbox : [],
+      credits: Array.isArray(next.credits) ? next.credits : [],
+      notifications: Array.isArray(next.notifications) ? next.notifications : [],
+      auditLogs: Array.isArray(next.auditLogs) ? next.auditLogs : [],
+      errorLogs: Array.isArray(next.errorLogs) ? next.errorLogs : [],
+      heldOrders: Array.isArray(next.heldOrders) ? next.heldOrders : [],
+    };
+  }
+  return next;
+}
 
 export function getOrCreateClientDeviceId(): string {
   try {
@@ -157,9 +191,23 @@ export function loadDatabaseWithIntegrityCheck(): {
     if (!validateDatabaseIntegrity(parsed)) {
       return { db: buildEmptyDatabase(), corrupted: true };
     }
-    return { db: parsed, corrupted: false };
+    const migrated = migrateDatabase(parsed);
+    lastPersistedDb = migrated;
+    return { db: migrated, corrupted: false };
   } catch {
     return { db: buildEmptyDatabase(), corrupted: true };
+  }
+}
+
+export async function hydrateDatabaseFromIdb(): Promise<AppDatabase | null> {
+  try {
+    const idbDb = await loadDatabaseFromIdb();
+    if (!idbDb || !validateDatabaseIntegrity(idbDb)) return null;
+    const migrated = migrateDatabase(idbDb);
+    lastPersistedDb = migrated;
+    return migrated;
+  } catch {
+    return null;
   }
 }
 
@@ -169,6 +217,8 @@ export function resetToEmptyDatabase(): AppDatabase {
     localStorage.removeItem(STORAGE_POS_DRAFT_KEY);
     localStorage.removeItem(STORAGE_CLIENT_CART_KEY);
     localStorage.removeItem(STORAGE_CLIENT_PROFILE_KEY);
+    lastPersistedDb = null;
+    void clearPosIdb();
     persistDatabase(emptyDb, true);
   } catch {
     // ignore
@@ -177,6 +227,13 @@ export function resetToEmptyDatabase(): AppDatabase {
 }
 
 export function persistDatabase(db: AppDatabase, broadcast = true): void {
+  // C4 — Écriture atomique incrémentale dans IndexedDB (évite la réécriture monolithique)
+  const prev = lastPersistedDb;
+  lastPersistedDb = db;
+  void syncDatabaseDeltaToIdb(prev, db).catch(() => {
+    // fallback silencieux vers localStorage ci-dessous
+  });
+
   try {
     localStorage.setItem(STORAGE_DB_KEY, JSON.stringify(db));
     if (broadcast && typeof BroadcastChannel !== 'undefined') {
@@ -185,7 +242,7 @@ export function persistDatabase(db: AppDatabase, broadcast = true): void {
       ch.close();
     }
   } catch {
-    // ignore quota error in constrained sandboxes
+    // ignore quota error when DB grows beyond 5-10MB — IndexedDB remains authoritative
   }
 }
 

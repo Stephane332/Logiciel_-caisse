@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Banknote, CheckCircle2, Plus, Printer, Smartphone, Trash2, X } from 'lucide-react';
+import { Banknote, Plus, Printer, Smartphone, Trash2 } from 'lucide-react';
 import { computeCashChange, formatFcfa } from '../core/money';
 import { buildReceiptText } from '../core/receipt';
 import type { Order, PaymentMethod, RestaurantConfig } from '../core/types';
@@ -39,8 +39,9 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
   const [addedPayments, setAddedPayments] = useState<DraftPaymentLine[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const brand = restaurant.primaryColor || '#E8590C';
+  const brand = restaurant.primaryColor || 'var(--brand)';
 
+  // 8.5 — Écran succès : coche verte animée, Vente enregistrée, Imprimer (si activée) et Nouvelle vente (orange)
   if (completedOrder) {
     const receiptText = buildReceiptText(completedOrder, restaurant);
     return (
@@ -54,70 +55,86 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.92, y: 12 }}
+          initial={{ opacity: 0, scale: 0.94, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-          className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl dark:border-[#334155] dark:bg-[#111827]"
+          transition={{ duration: 0.2 }}
+          className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-[16px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-2xl"
         >
           <div className="flex flex-col items-center text-center">
             <motion.div
-              initial={{ scale: 0.4, opacity: 0 }}
+              initial={{ scale: 0.5, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 20, delay: 0.05 }}
-              className="flex h-16 w-16 items-center justify-center rounded-full bg-[#2F9E44]/15 text-[#2F9E44]"
+              transition={{ duration: 0.22 }}
+              className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--status-success)]/15 text-[var(--status-success)]"
             >
-              <svg viewBox="0 0 24 24" className="h-9 w-9" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+              <svg
+                viewBox="0 0 24 24"
+                className="h-9 w-9"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
                 <motion.path
                   d="M20 6L9 17l-5-5"
                   initial={{ pathLength: 0 }}
                   animate={{ pathLength: 1 }}
-                  transition={{ duration: 0.4, delay: 0.12 }}
+                  transition={{ duration: 0.35 }}
                 />
               </svg>
             </motion.div>
             <h2
               id="payment-success-title"
-              className="mt-3 text-xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]"
+              className="mt-3 text-[24px] font-extrabold text-[var(--text-primary)]"
             >
-              Vente enregistrée · {completedOrder.ticketNumber}
+              Vente enregistrée
             </h2>
-            <p className="mt-1 font-mono-num text-2xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
+            <p className="mt-1 font-mono-num text-[36px] font-extrabold leading-none text-[var(--text-primary)]">
               {formatFcfa(completedOrder.total)}
             </p>
+            <p className="mt-1 font-mono-num text-[14px] font-semibold text-[var(--text-secondary)]">
+              Ticket {completedOrder.ticketNumber}
+            </p>
             {completedOrder.syncStatus === 'queued' && (
-              <p className="mt-2 text-xs font-semibold text-[#9A6300] dark:text-[#FFD170]">
-                Enregistrée hors ligne — sera synchronisée dès le retour d’internet.
+              <p className="mt-2 text-[14px] font-semibold text-[var(--status-warning)]">
+                Hors ligne — envoi automatique au retour d’internet.
               </p>
             )}
           </div>
 
           <div
             id="printable-area"
-            className="mt-5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 dark:border-[#334155] dark:bg-[#0B1120]"
+            className="mt-5 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4"
           >
-            <pre className="whitespace-pre-wrap font-mono-num text-xs leading-relaxed text-[#0F172A] dark:text-[#F8FAFC]">
+            <pre className="whitespace-pre-wrap font-mono-num text-[14px] leading-relaxed text-[var(--text-primary)]">
               {receiptText}
             </pre>
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <div
+            className={`mt-5 grid gap-3 ${
+              restaurant.printerEnabled ? 'grid-cols-2' : 'grid-cols-1'
+            }`}
+          >
+            {restaurant.printerEnabled && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex min-h-[56px] items-center justify-center gap-2 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-[16px] font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+              >
+                <Printer className="h-5 w-5" aria-hidden="true" />
+                <span>Imprimer le ticket</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => window.print()}
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-4 text-sm font-semibold text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
-            >
-              <Printer className="h-4 w-4" aria-hidden="true" />
-              <span>{restaurant.printerEnabled ? 'Imprimer / PDF' : 'Enregistrer / PDF'}</span>
-            </button>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.97 }}
               onClick={onNewSale}
-              className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-md"
+              className="inline-flex min-h-[56px] items-center justify-center rounded-[12px] px-4 text-[16px] font-extrabold text-white shadow-sm"
               style={{ backgroundColor: brand }}
             >
-              <span>Nouvelle vente</span>
-            </motion.button>
+              Nouvelle vente
+            </button>
           </div>
         </motion.div>
       </motion.div>
@@ -129,16 +146,27 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
   const receivedNum = parseInt(receivedInput, 10) || 0;
   const cashCalc = computeCashChange(remaining, receivedNum);
 
-  const quickBills = [1000, 2000, 5000, 10000].filter((b) => b >= remaining);
-  if (remaining > 0 && !quickBills.includes(remaining)) {
-    quickBills.unshift(remaining);
-  }
+  const quickOptions: { label: string; value: number }[] = [
+    { label: 'Exact', value: remaining },
+    { label: '1 000', value: 1000 },
+    { label: '2 000', value: 2000 },
+    { label: '5 000', value: 5000 },
+    { label: '10 000', value: 10000 },
+  ];
+
+  const appendDigit = (digit: string) => {
+    setError(null);
+    setReceivedInput((prev) => {
+      const next = prev === '0' ? digit : prev + digit;
+      return next.slice(0, 8);
+    });
+  };
 
   const addPartialPayment = () => {
     setError(null);
     const amt = Math.min(remaining, Math.max(0, parseInt(partialAmountInput, 10) || 0));
     if (amt <= 0) {
-      setError('Saisissez un montant valide supérieur à 0 FCFA.');
+      setError('Saisissez un montant supérieur à 0 FCFA.');
       return;
     }
     if (method === 'orange_money' && !omRefInput.trim()) {
@@ -176,7 +204,7 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
       onConfirm([
         ...addedPayments,
         {
-          id: `dp-final`,
+          id: 'dp-final',
           method: 'especes',
           amount: remaining,
           receivedAmount: receivedNum,
@@ -187,13 +215,13 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
     }
 
     if (!omRefInput.trim()) {
-      setError('Saisissez la référence reçue par SMS Orange Money avant de confirmer.');
+      setError('Saisissez la référence de la transaction Orange Money.');
       return;
     }
     onConfirm([
       ...addedPayments,
       {
-        id: `dp-final`,
+        id: 'dp-final',
         method: 'orange_money',
         amount: remaining,
         reference: omRefInput.trim(),
@@ -212,33 +240,24 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.94, y: 14 }}
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl dark:border-[#334155] dark:bg-[#111827]"
+        transition={{ duration: 0.18 }}
+        className="max-h-[94vh] w-full max-w-lg overflow-y-auto rounded-[16px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-2xl"
       >
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 id="payment-modal-title" className="text-xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
-              Encaisser
-            </h2>
-            <p className="mt-1 font-mono-num text-3xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
-              {formatFcfa(remaining)}
+        {/* Montant à payer en très grand */}
+        <div className="text-center">
+          <h2 id="payment-modal-title" className="text-[14px] font-semibold text-[var(--text-secondary)]">
+            À payer
+          </h2>
+          <p className="mt-1 font-mono-num text-[36px] font-extrabold leading-none text-[var(--text-primary)]">
+            {formatFcfa(remaining)}
+          </p>
+          {paidSoFar > 0 && (
+            <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
+              Total : {formatFcfa(total)} · Déjà saisi : {formatFcfa(paidSoFar)}
             </p>
-            {paidSoFar > 0 && (
-              <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
-                Total commande : {formatFcfa(total)} · Déjà saisi : {formatFcfa(paidSoFar)}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8F0] px-3 text-sm font-semibold text-[#475569] hover:bg-[#E2E8F0] dark:border-[#334155] dark:text-[#94A3B8]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-            <span>Fermer</span>
-          </button>
+          )}
         </div>
 
         {error && (
@@ -248,17 +267,14 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
         )}
 
         {addedPayments.length > 0 && (
-          <div className="mt-4 space-y-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#334155] dark:bg-[#1E293B]">
-            <p className="text-xs font-semibold text-[#475569] dark:text-[#94A3B8]">
-              Paiements déjà ajoutés
-            </p>
+          <div className="mt-4 space-y-2 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3">
             {addedPayments.map((p) => (
-              <div key={p.id} className="flex items-center justify-between text-sm">
-                <span className="font-medium text-[#0F172A] dark:text-[#F8FAFC]">
+              <div key={p.id} className="flex items-center justify-between text-[14px]">
+                <span className="font-semibold text-[var(--text-primary)]">
                   {p.method === 'especes' ? 'Espèces' : `Orange Money (${p.reference})`}
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono-num font-semibold">{formatFcfa(p.amount)}</span>
+                  <span className="font-mono-num font-bold">{formatFcfa(p.amount)}</span>
                   <button
                     type="button"
                     aria-label="Retirer ce paiement"
@@ -269,10 +285,9 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
                       setReceivedInput(String(rem));
                       setPartialAmountInput(String(rem));
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs text-[#E03131] hover:bg-[#E03131]/10"
+                    className="flex h-10 w-10 items-center justify-center rounded-[8px] text-[var(--status-danger)] hover:bg-[var(--status-danger)]/10"
                   >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Retirer</span>
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -282,7 +297,8 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
 
         {remaining > 0 && (
           <>
-            <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-[#F8FAFC] p-1 dark:bg-[#0B1120]">
+            {/* Deux grands boutons côte à côte : Espèces / Orange Money */}
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
               {(
                 [
                   { id: 'especes', label: 'Espèces', icon: Banknote },
@@ -298,39 +314,27 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
                       setMethod(id);
                       setError(null);
                     }}
-                    className={`relative flex min-h-[52px] items-center justify-center gap-2 rounded-xl text-sm font-bold transition-colors ${
+                    className={`flex min-h-[56px] items-center justify-center gap-2 rounded-[12px] border text-[16px] font-bold transition-colors ${
                       active
-                        ? 'text-white'
-                        : 'text-[#475569] hover:text-[#0F172A] dark:text-[#94A3B8]'
+                        ? 'border-transparent bg-[var(--text-primary)] text-[var(--surface-card)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
                     }`}
                   >
-                    {active && (
-                      <motion.span
-                        layoutId="pay-method-pill"
-                        transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                        className="absolute inset-0 rounded-xl"
-                        style={{
-                          backgroundColor: id === 'orange_money' ? brand : '#0F172A',
-                        }}
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center gap-2">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                      <span>{label}</span>
-                    </span>
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                    <span>{label}</span>
                   </button>
                 );
               })}
             </div>
 
             {method === 'especes' ? (
-              <div className="mt-5 space-y-4">
+              <div className="mt-4 space-y-3">
                 <div>
                   <label
                     htmlFor="cash-received-input"
-                    className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                    className="mb-1.5 block text-[14px] font-semibold text-[var(--text-primary)]"
                   >
-                    Montant reçu (FCFA)
+                    Montant reçu
                   </label>
                   <input
                     id="cash-received-input"
@@ -339,30 +343,58 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
                     step={50}
                     value={receivedInput}
                     onChange={(e) => setReceivedInput(e.target.value)}
-                    className="min-h-[52px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-xl font-bold text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                    className="min-h-[52px] w-full rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-[18px] font-bold text-[var(--text-primary)]"
                   />
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {quickBills.slice(0, 4).map((bill) => (
+
+                {/* Montants rapides : Exact, 1 000, 2 000, 5 000, 10 000 */}
+                <div className="grid grid-cols-5 gap-1.5">
+                  {quickOptions.map((opt) => (
                     <button
-                      key={bill}
+                      key={opt.label}
                       type="button"
-                      onClick={() => setReceivedInput(String(bill))}
-                      className="min-h-[44px] rounded-xl border border-[#E2E8F0] bg-white px-3.5 font-mono-num text-sm font-semibold text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                      onClick={() => {
+                        setError(null);
+                        setReceivedInput(String(opt.value));
+                      }}
+                      className="min-h-[48px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-1 font-mono-num text-[14px] font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
                     >
-                      {formatFcfa(bill)}
+                      {opt.label}
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 dark:border-[#334155] dark:bg-[#1E293B]">
-                  <span className="text-sm font-medium text-[#475569] dark:text-[#94A3B8]">
-                    {cashCalc.valid ? 'Monnaie à rendre' : 'Montant manquant'}
+
+                {/* Pavé numérique tactile compact */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0'].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => appendDigit(d)}
+                      className="min-h-[48px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono-num text-[18px] font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                    >
+                      {d}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setReceivedInput('0')}
+                    className="min-h-[48px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-muted)] text-[14px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    Effacer
+                  </button>
+                </div>
+
+                {/* Monnaie à rendre en grand et vert dès que le montant suffit */}
+                <div className="flex items-center justify-between rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-3">
+                  <span className="text-[14px] font-semibold text-[var(--text-secondary)]">
+                    {cashCalc.valid ? 'Monnaie à rendre' : 'Manque'}
                   </span>
                   <span
-                    className={`font-mono-num text-xl font-bold ${
+                    className={`font-mono-num text-[24px] font-extrabold ${
                       cashCalc.valid
-                        ? 'text-[#1F6F2E] dark:text-[#7DE090]'
-                        : 'text-[#B42323] dark:text-[#FF9B9B]'
+                        ? 'text-[var(--status-success)]'
+                        : 'text-[var(--status-danger)]'
                     }`}
                   >
                     {formatFcfa(cashCalc.valid ? cashCalc.change : cashCalc.missing)}
@@ -371,48 +403,46 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
               </div>
             ) : (
               <div className="mt-5 space-y-3">
-                <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
-                  Numéro de réception :{' '}
-                  <strong className="font-mono-num">
-                    {restaurant.orangeMoneyNumber || 'Non configuré (à définir dans Réglages)'}
-                  </strong>
-                </p>
                 <div>
                   <label
                     htmlFor="om-ref-input"
-                    className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                    className="mb-1.5 block text-[14px] font-semibold text-[var(--text-primary)]"
                   >
-                    Référence de la transaction Orange Money
+                    Référence de la transaction
                   </label>
                   <input
                     id="om-ref-input"
                     type="text"
-                    placeholder="Ex. OM261221.1425"
+                    placeholder="Ex. OM261222.1425"
                     value={omRefInput}
                     onChange={(e) => setOmRefInput(e.target.value)}
-                    className="min-h-[52px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-base font-semibold text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                    className="min-h-[52px] w-full rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-[18px] font-semibold text-[var(--text-primary)]"
                   />
                 </div>
+                <p className="text-[14px] font-medium text-[var(--text-secondary)]">
+                  Vérifiez le message sur votre téléphone.
+                </p>
               </div>
             )}
 
-            <details className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 dark:border-[#334155] dark:bg-[#1E293B]">
-              <summary className="cursor-pointer text-xs font-semibold text-[#475569] dark:text-[#94A3B8]">
-                Paiement en plusieurs fois (acompte + solde)
+            {/* Lien discret Payer en deux fois */}
+            <details className="mt-4">
+              <summary className="cursor-pointer text-[14px] font-semibold text-[var(--text-secondary)] underline hover:text-[var(--text-primary)]">
+                Payer en deux fois
               </summary>
-              <div className="mt-3 flex items-center gap-2">
+              <div className="mt-2.5 flex items-center gap-2">
                 <input
                   type="number"
                   min={100}
                   max={remaining}
                   value={partialAmountInput}
                   onChange={(e) => setPartialAmountInput(e.target.value)}
-                  className="min-h-[44px] flex-1 rounded-xl border border-[#E2E8F0] bg-white px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#111827]"
+                  className="min-h-[48px] flex-1 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 font-mono-num text-[14px] font-bold"
                 />
                 <button
                   type="button"
                   onClick={addPartialPayment}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 text-xs font-bold text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+                  className="inline-flex min-h-[48px] items-center gap-1.5 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 text-[14px] font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>Ajouter</span>
@@ -422,16 +452,24 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
           </>
         )}
 
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.98 }}
-          onClick={handleFinalize}
-          className="mt-6 flex min-h-[56px] w-full items-center justify-center gap-2 rounded-xl px-4 text-base font-bold text-white shadow-md"
-          style={{ backgroundColor: brand }}
-        >
-          <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-          <span>Confirmer l’encaissement</span>
-        </motion.button>
+        {/* Annuler en bas à gauche, Valider le paiement (orange) en bas à droite */}
+        <div className="mt-6 flex items-center justify-between gap-4 border-t border-[var(--border-subtle)] pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[56px] px-3 text-[16px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            Annuler
+          </button>
+          <button
+            type="button"
+            onClick={handleFinalize}
+            className="inline-flex min-h-[56px] flex-1 items-center justify-center rounded-[12px] px-5 text-[16px] font-extrabold text-white shadow-sm transition-opacity active:scale-[0.98]"
+            style={{ backgroundColor: brand }}
+          >
+            Valider le paiement
+          </button>
+        </div>
       </motion.div>
     </motion.div>
   );

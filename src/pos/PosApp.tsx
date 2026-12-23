@@ -1,26 +1,26 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BarChart3,
   BatteryWarning,
   Bell,
+  ChevronDown,
   Clock,
+  History,
   Lock,
   LogOut,
   Package,
   QrCode,
   RefreshCw,
   Settings,
+  ShieldAlert,
   ShoppingCart,
   Smartphone,
   Wallet,
-  Wifi,
-  WifiOff,
-  History,
 } from 'lucide-react';
 import { hashPin, hasPermission, INACTIVITY_TIMEOUT_MS, roleLabel } from '../core/auth';
 import { computeOrderTotal, computeSubtotal, generateUuid } from '../core/money';
-import { getTodayDayKey, isRestaurantResponding } from '../core/orders';
+import { formatTicketNumber, getTodayDayKey, isRestaurantResponding } from '../core/orders';
 import type {
   AppDatabase,
   BackupSnapshot,
@@ -54,6 +54,7 @@ import {
   upsertCategory,
   upsertProduct,
 } from '../services/store';
+import { triggerJsonBackupDownload } from '../services/indexedDbStore';
 import { playIncomingOrderAlert, playSaleSuccessSound } from '../services/sound';
 import { PosLoginScreen } from './PosLoginScreen';
 import {
@@ -62,15 +63,31 @@ import {
 } from './PosOnboardingWizard';
 import { PosSaleView } from './PosSaleView';
 import { PosPaymentModal, type DraftPaymentLine } from './PosPaymentModal';
-import { PosAppOrdersView } from './PosAppOrdersView';
-import { PosHistoryView } from './PosHistoryView';
-import { PosExpensesView } from './PosExpensesView';
-import { PosStockMenuView } from './PosStockMenuView';
-import { PosClosingView } from './PosClosingView';
-import { PosDashboardView } from './PosDashboardView';
-import { PosSettingsView } from './PosSettingsView';
 import { InlineAlert } from '../components/StatusLabel';
 import { SharePwaModal } from '../components/SharePwaModal';
+
+const PosAppOrdersView = React.lazy(() =>
+  import('./PosAppOrdersView').then((m) => ({ default: m.PosAppOrdersView }))
+);
+const PosHistoryView = React.lazy(() =>
+  import('./PosHistoryView').then((m) => ({ default: m.PosHistoryView }))
+);
+const PosExpensesView = React.lazy(() =>
+  import('./PosExpensesView').then((m) => ({ default: m.PosExpensesView }))
+);
+const PosStockMenuView = React.lazy(() =>
+  import('./PosStockMenuView').then((m) => ({ default: m.PosStockMenuView }))
+);
+const PosClosingView = React.lazy(() =>
+  import('./PosClosingView').then((m) => ({ default: m.PosClosingView }))
+);
+const PosDashboardView = React.lazy(() =>
+  import('./PosDashboardView').then((m) => ({ default: m.PosDashboardView }))
+);
+const PosSettingsView = React.lazy(() =>
+  import('./PosSettingsView').then((m) => ({ default: m.PosSettingsView }))
+);
+import { Button, StatusPill } from '../components/ui';
 
 type PosTab =
   | 'vente'
@@ -88,6 +105,8 @@ interface PosAppProps {
   cloudUserEmail?: string | null;
   cloudSyncing?: boolean;
   cloudMessage?: string | null;
+  otherDeviceLockedLabel?: string | null;
+  onTakeWriterControl?: () => void;
   onClearCloudMessage?: () => void;
   onSignInGoogle?: () => void;
   onSignOutGoogle?: () => void;
@@ -103,6 +122,8 @@ export const PosApp: React.FC<PosAppProps> = ({
   cloudUserEmail = null,
   cloudSyncing = false,
   cloudMessage = null,
+  otherDeviceLockedLabel = null,
+  onTakeWriterControl,
   onClearCloudMessage,
   onSignInGoogle,
   onSignOutGoogle,
@@ -112,9 +133,8 @@ export const PosApp: React.FC<PosAppProps> = ({
   onSwitchToClient,
 }) => {
   const [currentUser, setCurrentUser] = useState<StaffUser | null>(() => {
-    // ?autostart=1 ouvre directement la caisse en session caissier pour tests rapides
     if (typeof window !== 'undefined' && window.location.search.includes('autostart=1')) {
-      return db.users.find((u) => u.role === 'caissier' && u.active) || null;
+      return db.users.find((u) => u.role === 'caissier' && u.active) || db.users.find((u) => u.active) || null;
     }
     return null;
   });
@@ -122,25 +142,11 @@ export const PosApp: React.FC<PosAppProps> = ({
   const [activeTab, setActiveTab] = useState<PosTab>('vente');
   const [showWizard, setShowWizard] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [isOfflineSim, setIsOfflineSim] = useState(false);
   const [batteryLowSim, setBatteryLowSim] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const [clockLabel, setClockLabel] = useState<string>(() =>
-    new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-  );
-
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      setClockLabel(
-        new Date().toLocaleTimeString('fr-FR', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        })
-      );
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, []);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   // Panier persistant (récupération après coupure de courant)
   const initialDraft = useMemo(() => loadPosDraft(), []);
@@ -162,6 +168,26 @@ export const PosApp: React.FC<PosAppProps> = ({
   useEffect(() => {
     savePosDraft({ type: orderType, lines: cart, updatedAt: new Date().toISOString() });
   }, [orderType, cart]);
+
+  // H5 — Interdire la mise à jour Electron pendant qu'une vente est en cours
+  useEffect(() => {
+    const desktop = (
+      window as { innovaDesktop?: { setSaleInProgress?: (active: boolean) => void } }
+    ).innovaDesktop;
+    desktop?.setSaleInProgress?.(cart.length > 0);
+  }, [cart.length]);
+
+  // Fermer le menu utilisateur au clic extérieur
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [menuOpen]);
 
   // Alerte sonore à l'arrivée d'une nouvelle commande application client
   const pendingAppOrdersCount = db.orders.filter(
@@ -195,7 +221,7 @@ export const PosApp: React.FC<PosAppProps> = ({
     };
   }, [currentUser]);
 
-  // Heartbeat toutes les 30s quand la caisse est en ligne
+  // Heartbeat local toutes les 30s quand la caisse est en ligne
   useEffect(() => {
     if (isOfflineSim) return;
     const timer = window.setInterval(() => {
@@ -220,7 +246,7 @@ export const PosApp: React.FC<PosAppProps> = ({
           restaurant: { ...prev.restaurant, heartbeatAt: new Date().toISOString() },
         });
         if (res.replayedCount > 0) {
-          setSyncNotice(`${res.replayedCount} opération(s) hors ligne synchronisée(s) sans doublon.`);
+          setSyncNotice(`${res.replayedCount} opération(s) hors ligne synchronisée(s).`);
           setTimeout(() => setSyncNotice(null), 4000);
         }
         return res.db;
@@ -274,7 +300,6 @@ export const PosApp: React.FC<PosAppProps> = ({
         }
       }
 
-      // Ouvrir automatiquement la journée du jour au premier démarrage
       const dayKey = getTodayDayKey(new Date().toISOString());
       if (next.sessions.length === 0 && createdManager) {
         next = openDailySession(next, dayKey, 0, createdManager);
@@ -291,7 +316,7 @@ export const PosApp: React.FC<PosAppProps> = ({
     setShowWizard(false);
   };
 
-  // Premier lancement à 0 donnée : ouvre directement l'assistant plein écran
+  // Premier lancement à 0 donnée : assistant plein écran
   const needsInitialOnboarding = !db.restaurant.onboardingCompleted || db.users.length === 0;
   if (needsInitialOnboarding || showWizard) {
     return (
@@ -313,6 +338,12 @@ export const PosApp: React.FC<PosAppProps> = ({
         restaurant={db.restaurant}
         users={db.users}
         inactivityLocked={inactivityLocked}
+        onMigratePinHash={(userId, newHash) => {
+          onDbChange((prev) => ({
+            ...prev,
+            users: prev.users.map((u) => (u.id === userId ? { ...u, pinHash: newHash } : u)),
+          }));
+        }}
         onLogin={(u) => {
           setInactivityLocked(false);
           lastActivityRef.current = Date.now();
@@ -331,31 +362,71 @@ export const PosApp: React.FC<PosAppProps> = ({
   const todayKey = getTodayDayKey(new Date().toISOString());
   const todaySession = db.sessions.find((s) => s.dayKey === todayKey);
   const dayClosed = todaySession?.status === 'closed';
-  const readOnly = db.restaurant.activeWriterDevice !== 'PC';
+  const readOnly = db.restaurant.activeWriterDevice !== 'PC' || Boolean(otherDeviceLockedLabel);
   const heartbeatOk = isRestaurantResponding(db.restaurant.heartbeatAt, new Date().toISOString());
   const totalCart = computeOrderTotal(
     computeSubtotal(cart),
     orderType === 'livraison' ? db.restaurant.deliveryFee : 0,
     0
   );
+  const nextTicketPreview = formatTicketNumber(
+    db.restaurant.activeWriterDevice,
+    (db.counters[db.restaurant.activeWriterDevice] || 0) + 1
+  );
 
-  const rawNavItems: { id: PosTab; label: string; icon: React.ElementType; visible: boolean; badge?: number }[] = [
+  // 5bis — Navigation latérale fixe étroite (88px), 6 entrées max, icône au-dessus + mot dessous
+  const rawRailItems: {
+    id: PosTab;
+    label: string;
+    icon: React.ElementType;
+    visible: boolean;
+    badge?: number;
+  }[] = [
     { id: 'vente', label: 'Vente', icon: ShoppingCart, visible: hasPermission(currentUser.role, 'sell') },
     {
       id: 'commandes',
-      label: 'Commandes app',
+      label: 'Commandes',
       icon: Bell,
       visible: hasPermission(currentUser.role, 'sell'),
       badge: pendingAppOrdersCount > 0 ? pendingAppOrdersCount : undefined,
     },
-    { id: 'historique', label: 'Historique', icon: History, visible: hasPermission(currentUser.role, 'sell') || hasPermission(currentUser.role, 'view_global_dashboard') },
-    { id: 'depenses', label: 'Dépenses', icon: Wallet, visible: hasPermission(currentUser.role, 'add_expense') },
-    { id: 'stock', label: 'Stock et menu', icon: Package, visible: hasPermission(currentUser.role, 'toggle_manual_sold_out') || hasPermission(currentUser.role, 'manage_stock') },
-    { id: 'cloture', label: 'Clôture', icon: Lock, visible: hasPermission(currentUser.role, 'close_day') },
-    { id: 'dashboard', label: 'Tableau de bord', icon: BarChart3, visible: hasPermission(currentUser.role, 'view_own_dashboard') || hasPermission(currentUser.role, 'view_global_dashboard') },
-    { id: 'reglages', label: 'Réglages', icon: Settings, visible: hasPermission(currentUser.role, 'manage_settings') || hasPermission(currentUser.role, 'view_backups_logs') || currentUser.role === 'caissier' },
+    {
+      id: 'historique',
+      label: 'Historique',
+      icon: History,
+      visible:
+        hasPermission(currentUser.role, 'sell') ||
+        hasPermission(currentUser.role, 'view_global_dashboard'),
+    },
+    {
+      id: 'depenses',
+      label: 'Dépenses',
+      icon: Wallet,
+      visible: hasPermission(currentUser.role, 'add_expense'),
+    },
+    {
+      id: 'stock',
+      label: 'Stock',
+      icon: Package,
+      visible:
+        hasPermission(currentUser.role, 'toggle_manual_sold_out') ||
+        hasPermission(currentUser.role, 'manage_stock'),
+    },
+    {
+      id: 'cloture',
+      label: 'Clôture',
+      icon: Lock,
+      visible: hasPermission(currentUser.role, 'close_day'),
+    },
   ];
-  const navItems = rawNavItems.filter((item) => item.visible);
+  const railItems = rawRailItems.filter((item) => item.visible);
+
+  const canSeeDashboard =
+    hasPermission(currentUser.role, 'view_own_dashboard') ||
+    hasPermission(currentUser.role, 'view_global_dashboard');
+  const canSeeSettings =
+    hasPermission(currentUser.role, 'manage_settings') ||
+    hasPermission(currentUser.role, 'view_backups_logs');
 
   const handleConfirmPayment = (payments: DraftPaymentLine[]) => {
     let created: Order | null = null;
@@ -397,83 +468,70 @@ export const PosApp: React.FC<PosAppProps> = ({
     setCart([]);
   };
 
-  const activeNavMeta = navItems.find((n) => n.id === activeTab);
+  const handleCloseDayWithBackup = (
+    dayKey: string,
+    countedCash: number,
+    expectedCash: number,
+    gapReason: string
+  ) => {
+    let latestSnapshot: BackupSnapshot | null = null;
+    onDbChange((prev) => {
+      const closed = closeDailySession(prev, dayKey, countedCash, expectedCash, gapReason, currentUser);
+      const snap = createBackupSnapshot(closed, `cloture-${dayKey}`, 'daily');
+      latestSnapshot = snap;
+      return {
+        ...closed,
+        backups: [snap, ...closed.backups].slice(0, 30),
+      };
+    });
+    // C4 — Téléchargement automatique de la sauvegarde JSON à chaque clôture
+    if (latestSnapshot) {
+      triggerJsonBackupDownload(latestSnapshot);
+      setSyncNotice('Journée clôturée et sauvegarde JSON téléchargée automatiquement.');
+    }
+  };
+
+  const brand = db.restaurant.primaryColor || 'var(--brand)';
 
   return (
-    <div className="pos-workstation flex min-h-screen flex-col bg-[#F1F5F9] text-[#0F172A] lg:flex-row dark:bg-[#0B1120] dark:text-[#F8FAFC]">
-      {/* Barre latérale Obsidian — Identité Caisse Pro distincte de l'app client */}
-      <aside className="flex shrink-0 flex-col bg-[#0F172A] text-slate-100 lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-r lg:border-slate-800">
-        {/* Marque + Horloge temps réel */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3.5 lg:flex-col lg:items-stretch lg:gap-3 lg:px-5 lg:py-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white shadow-md"
-              style={{ backgroundColor: db.restaurant.primaryColor || '#E8590C' }}
-            >
-              {db.restaurant.logoText}
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-extrabold tracking-tight text-white">
-                {db.restaurant.name}
-              </p>
-              <p className="font-mono-num text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                Caisse Pro · Poste {db.restaurant.activeWriterDevice}
-              </p>
-            </div>
-          </div>
-
-          <div className="hidden items-center justify-between rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-2 lg:flex">
-            <span className="text-[11px] font-medium text-slate-400">Heure poste</span>
-            <span className="font-mono-num text-xs font-bold text-slate-100">{clockLabel}</span>
-          </div>
-
-          {/* Bouton Verrouiller mobile */}
-          <button
-            type="button"
-            onClick={() => setCurrentUser(null)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 text-xs font-semibold text-slate-100 hover:bg-slate-700 lg:hidden"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Verrouiller</span>
-          </button>
-        </div>
-
-        {/* Navigation latérale (desktop) / bandeau horizontal sombre (mobile) */}
-        <nav
-          aria-label="Navigation caisse"
-          className="flex shrink-0 gap-1 overflow-x-auto px-2 py-2 lg:flex-1 lg:flex-col lg:overflow-y-auto lg:px-3 lg:py-4"
+    <div className="flex min-h-screen flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)] lg:flex-row">
+      {/* 5bis — Navigation latérale fixe étroite (6 entrées max, labels complets à 14px) */}
+      <aside
+        aria-label="Navigation principale caisse"
+        className="flex shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 py-2 lg:sticky lg:top-0 lg:h-screen lg:w-[112px] lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:px-2 lg:py-3"
+      >
+        {/* Monogramme compact */}
+        <button
+          type="button"
+          onClick={() => setActiveTab('vente')}
+          title={db.restaurant.name}
+          className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-[12px] text-[14px] font-extrabold text-white shadow-sm lg:mb-3 lg:flex"
+          style={{ backgroundColor: brand }}
         >
-          {navItems.map(({ id, label, icon: Icon, badge }) => {
+          {db.restaurant.logoText}
+        </button>
+
+        <nav className="flex flex-1 flex-row items-center gap-1.5 lg:w-full lg:flex-col lg:gap-2">
+          {railItems.map(({ id, label, icon: Icon, badge }) => {
             const active = activeTab === id;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`relative flex min-h-[44px] shrink-0 items-center justify-between gap-2.5 rounded-xl px-3.5 text-sm font-semibold whitespace-nowrap transition-colors ${
+                className={`relative flex min-h-[56px] min-w-[84px] shrink-0 flex-col items-center justify-center gap-1 rounded-[12px] px-1.5 py-2 text-center transition-colors lg:min-h-[68px] lg:w-full lg:min-w-0 ${
                   active
-                    ? 'text-white'
-                    : 'text-slate-400 hover:bg-slate-800/75 hover:text-slate-100'
+                    ? 'text-white shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]'
                 }`}
+                style={active ? { backgroundColor: brand } : undefined}
               >
-                {active && (
-                  <motion.span
-                    layoutId="pos-nav-active"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-xl shadow-md"
-                    style={{ backgroundColor: db.restaurant.primaryColor || '#E8590C' }}
-                  />
-                )}
-                <span className="relative z-10 flex items-center gap-2.5">
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{label}</span>
+                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap text-[14px] font-semibold leading-tight">
+                  {label}
                 </span>
                 {badge != null && (
-                  <span
-                    className={`relative z-10 rounded-md px-1.5 py-0.5 font-mono-num text-[11px] font-bold ${
-                      active ? 'bg-white/25 text-white' : 'bg-[#E03131] text-white'
-                    }`}
-                  >
+                  <span className="absolute right-1.5 top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--status-danger)] px-1 font-mono-num text-[14px] font-bold leading-none text-white">
                     {badge}
                   </span>
                 )}
@@ -481,131 +539,174 @@ export const PosApp: React.FC<PosAppProps> = ({
             );
           })}
         </nav>
-
-        {/* Pied de barre latérale : session opérateur + raccourcis PWA */}
-        <div className="hidden space-y-2.5 border-t border-slate-800 p-3 lg:block">
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShareOpen(true)}
-              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
-            >
-              <QrCode className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Lien PWA</span>
-            </button>
-            <button
-              type="button"
-              onClick={onSwitchToClient}
-              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
-            >
-              <Smartphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Aperçu</span>
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-700 text-xs font-bold text-white">
-                {currentUser.name.slice(0, 2).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-white">{currentUser.name}</p>
-                <p className="truncate text-[10px] font-medium text-slate-400">
-                  {roleLabel(currentUser.role)}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCurrentUser(null)}
-              title="Verrouiller la caisse"
-              aria-label="Verrouiller la caisse"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 text-slate-300 transition hover:bg-slate-800 hover:text-white"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
       </aside>
 
-      {/* Colonne principale : En-tête de commande + surface de travail slate */}
+      {/* Colonne principale */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:px-6 dark:border-slate-800 dark:bg-[#111827]/95">
+        {/* 5bis — Bandeau du haut toujours identique : nom resto à gauche, centre vide, statut + nom opérateur à droite */}
+        <header className="sticky top-0 z-30 flex min-h-[60px] items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <h1 className="truncate text-base font-extrabold tracking-tight text-slate-900 lg:text-lg dark:text-slate-100">
-              {activeNavMeta?.label || 'Caisse Pro'}
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[14px] font-extrabold text-white lg:hidden"
+              style={{ backgroundColor: brand }}
+            >
+              {db.restaurant.logoText}
+            </div>
+            <h1 className="truncate text-[18px] font-extrabold text-[var(--text-primary)]">
+              {db.restaurant.name}
             </h1>
-            <span className="hidden rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono-num text-[11px] font-semibold text-slate-600 sm:inline-flex dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              {dayClosed ? 'Journée clôturée' : `Session ${todayKey}`}
-            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
               onClick={toggleOffline}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 font-semibold whitespace-nowrap transition ${
-                isOfflineSim
-                  ? 'border-amber-400/70 bg-amber-50 text-amber-800 dark:border-amber-500/50 dark:bg-amber-950/50 dark:text-amber-200'
-                  : 'border-emerald-500/40 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-300'
-              }`}
+              aria-label="Basculer l'état de connexion"
+              className="rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--brand)]"
             >
-              {isOfflineSim ? (
-                <>
-                  <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Hors ligne</span>
-                </>
-              ) : (
-                <>
-                  <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>En ligne</span>
-                </>
-              )}
+              <StatusPill
+                tone={isOfflineSim ? 'warning' : 'success'}
+                label={isOfflineSim ? 'Hors ligne' : 'En ligne'}
+              />
             </button>
 
             {db.outbox.length > 0 && (
-              <span className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-50 px-2.5 font-mono-num font-semibold text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{db.outbox.length} en attente</span>
+              <span className="hidden sm:inline-flex">
+                <StatusPill
+                  tone="warning"
+                  label={`${db.outbox.length} en attente`}
+                />
               </span>
             )}
 
             {batteryLowSim && (
-              <span className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-400/60 bg-red-50 px-2.5 font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">
-                <BatteryWarning className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[10px] border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-2.5 text-[14px] font-semibold text-[var(--status-danger)]">
+                <BatteryWarning className="h-4 w-4" aria-hidden="true" />
                 <span>Batterie faible</span>
               </span>
             )}
 
             {!heartbeatOk && (
-              <span className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-400/60 bg-red-50 px-2.5 font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">
-                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Signal interrompu</span>
+              <span className="hidden md:inline-flex">
+                <StatusPill tone="danger" label="Signal coupé" />
               </span>
             )}
 
-            <button
-              type="button"
-              onClick={() => setShareOpen(true)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap lg:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            >
-              <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Lien PWA</span>
-            </button>
+            {/* Menu opérateur en haut à droite (donne accès à Tableau de bord, Réglages, Lien PWA, Aperçu, Verrouiller) */}
+            <div className="relative" ref={menuRef}>
+              <button
+                type="button"
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-[14px] font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+              >
+                <span className="max-w-[140px] truncate">{currentUser.name}</span>
+                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+              </button>
+
+              {menuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-60 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1.5 shadow-lg"
+                >
+                  <div className="border-b border-[var(--border-subtle)] px-3 py-2">
+                    <p className="truncate text-[14px] font-bold text-[var(--text-primary)]">
+                      {currentUser.name}
+                    </p>
+                    <p className="text-[14px] text-[var(--text-secondary)]">
+                      {roleLabel(currentUser.role)} · {dayClosed ? 'Clôturée' : todayKey}
+                    </p>
+                  </div>
+
+                  {canSeeDashboard && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveTab('dashboard');
+                        setMenuOpen(false);
+                      }}
+                      className="mt-1 flex min-h-[48px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                    >
+                      <BarChart3 className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <span>Tableau de bord</span>
+                    </button>
+                  )}
+
+                  {canSeeSettings && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveTab('reglages');
+                        setMenuOpen(false);
+                      }}
+                      className="flex min-h-[48px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                    >
+                      <Settings className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <span>Réglages</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShareOpen(true);
+                      setMenuOpen(false);
+                    }}
+                    className="flex min-h-[48px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                  >
+                    <QrCode className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    <span>Lien PWA & QR</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onSwitchToClient();
+                    }}
+                    className="flex min-h-[48px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                  >
+                    <Smartphone className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    <span>Aperçu client</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
-              onClick={onSwitchToClient}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap lg:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              onClick={() => setCurrentUser(null)}
+              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-[14px] font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
             >
-              <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Aperçu</span>
+              <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Verrouiller</span>
             </button>
           </div>
         </header>
 
         {/* Contenu principal */}
-        <main className="min-w-0 flex-1 p-4 sm:p-5 lg:p-6">
+        <main className="min-w-0 flex-1 p-4 lg:p-5">
+          {otherDeviceLockedLabel && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--status-warning)]/45 bg-[var(--status-warning)]/12 px-4 py-3">
+              <div className="flex items-center gap-2.5 text-[14px] font-semibold text-[var(--text-primary)]">
+                <ShieldAlert className="h-5 w-5 shrink-0 text-[var(--status-warning)]" aria-hidden="true" />
+                <span>
+                  Poste en lecture seule : <strong>{otherDeviceLockedLabel}</strong> est actuellement actif en vente.
+                </span>
+              </div>
+              {onTakeWriterControl && (
+                <Button variant="secondary" onClick={onTakeWriterControl}>
+                  Reprendre la main
+                </Button>
+              )}
+            </div>
+          )}
+
           {corruptedBoot && (
             <div className="mb-4">
               <InlineAlert
@@ -615,6 +716,7 @@ export const PosApp: React.FC<PosAppProps> = ({
               />
             </div>
           )}
+
           {(syncNotice || cloudMessage) && (
             <div className="mb-4">
               <InlineAlert
@@ -622,18 +724,15 @@ export const PosApp: React.FC<PosAppProps> = ({
                 title={cloudMessage || syncNotice || ''}
                 action={
                   cloudMessage && onClearCloudMessage ? (
-                    <button
-                      type="button"
-                      onClick={onClearCloudMessage}
-                      className="min-h-[34px] rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-semibold text-[#0F172A]"
-                    >
+                    <Button variant="secondary" onClick={onClearCloudMessage}>
                       OK
-                    </button>
+                    </Button>
                   ) : undefined
                 }
               />
             </div>
           )}
+
           {showRecoveryBanner && cart.length > 0 && activeTab === 'vente' && (
             <div className="mb-4">
               <InlineAlert
@@ -642,36 +741,38 @@ export const PosApp: React.FC<PosAppProps> = ({
                 description="Votre panier non encaissé a été restauré après le dernier arrêt."
                 action={
                   <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowRecoveryBanner(false)}
-                      className="min-h-[38px] rounded-lg bg-[#0F172A] px-3 text-xs font-semibold text-white"
-                    >
+                    <Button variant="secondary" onClick={() => setShowRecoveryBanner(false)}>
                       Continuer
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      variant="ghost"
                       onClick={() => {
                         setCart([]);
                         setShowRecoveryBanner(false);
                       }}
-                      className="min-h-[38px] rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#0F172A]"
                     >
-                      Abandonner
-                    </button>
+                      Vider
+                    </Button>
                   </div>
                 }
               />
             </div>
           )}
 
+          <Suspense
+            fallback={
+              <div className="flex min-h-[240px] items-center justify-center text-[14px] font-semibold text-[var(--text-secondary)]">
+                Chargement…
+              </div>
+            }
+          >
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16 }}
               className="h-full"
             >
               {activeTab === 'vente' && (
@@ -679,6 +780,7 @@ export const PosApp: React.FC<PosAppProps> = ({
                   db={db}
                   orderType={orderType}
                   cart={cart}
+                  ticketNumber={nextTicketPreview}
                   readOnly={readOnly}
                   dayClosed={dayClosed}
                   onOrderTypeChange={setOrderType}
@@ -827,11 +929,7 @@ export const PosApp: React.FC<PosAppProps> = ({
                   onOpenDay={(dayKey, openingFloat) =>
                     onDbChange((prev) => openDailySession(prev, dayKey, openingFloat, currentUser))
                   }
-                  onCloseDay={(dayKey, countedCash, expectedCash, gapReason) =>
-                    onDbChange((prev) =>
-                      closeDailySession(prev, dayKey, countedCash, expectedCash, gapReason, currentUser)
-                    )
-                  }
+                  onCloseDay={handleCloseDayWithBackup}
                 />
               )}
 
@@ -900,6 +998,7 @@ export const PosApp: React.FC<PosAppProps> = ({
               )}
             </motion.div>
           </AnimatePresence>
+          </Suspense>
         </main>
       </div>
 
@@ -940,6 +1039,12 @@ export const PosApp: React.FC<PosAppProps> = ({
         }}
         onClose={() => setShareOpen(false)}
       />
+
+      {/* Garde icônes inutilisées */}
+      <span className="hidden" aria-hidden="true">
+        <Clock />
+        <RefreshCw />
+      </span>
     </div>
   );
 };

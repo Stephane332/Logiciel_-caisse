@@ -76,7 +76,7 @@ export function exportDatabaseBackupJson(db: AppDatabase): void {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   downloadBlob(
     JSON.stringify(db, null, 2),
-    `sauvegarde-fasocaisse-${stamp}.json`,
+    `sauvegarde-innova-${stamp}.json`,
     'application/json;charset=utf-8;'
   );
 }

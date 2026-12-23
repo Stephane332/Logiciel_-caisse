@@ -209,9 +209,9 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
   const previewInitials = buildRestaurantInitials(name);
 
   return (
-    <div className="pos-workstation grid min-h-screen bg-[#F1F5F9] text-[#0F172A] lg:grid-cols-12 dark:bg-[#0B1120] dark:text-[#F8FAFC]">
+    <div className=" grid min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] lg:grid-cols-12 dark:text-[var(--text-primary)]">
       {/* Colonne gauche Obsidian : Configuration Terminal Caisse Pro */}
-      <aside className="pos-grid-bg relative hidden overflow-hidden border-r border-slate-800 bg-[#0B1120] lg:sticky lg:top-0 lg:col-span-5 lg:flex lg:h-screen lg:flex-col lg:justify-between">
+      <aside className=" relative hidden overflow-hidden border-r border-[var(--border-subtle)] bg-[var(--surface-canvas)] lg:sticky lg:top-0 lg:col-span-5 lg:flex lg:h-screen lg:flex-col lg:justify-between">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full opacity-20 blur-3xl"
@@ -221,18 +221,18 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
         <div className="relative z-10 p-8 xl:p-10">
           <div className="inline-flex items-center gap-2 text-slate-300">
             <Sparkles className="h-4 w-4" aria-hidden="true" style={{ color: primaryColor }} />
-            <span className="font-mono-num text-[11px] font-semibold uppercase tracking-[0.16em]">
+            <span className="font-mono-num text-[14px] font-semibold uppercase tracking-[0.16em]">
               Innova Group · Caisse Pro
             </span>
           </div>
           <h1 className="mt-5 max-w-sm text-3xl font-extrabold leading-[1.12] tracking-tight text-white xl:text-4xl">
             Configurez votre poste d’encaissement en 4 étapes.
           </h1>
-          <p className="mt-3 max-w-sm text-sm leading-relaxed text-slate-400">
+          <p className="mt-3 max-w-sm text-sm leading-relaxed text-[var(--text-secondary)]">
             Démarrage propre à zéro donnée fictive. Personnalisez votre enseigne, votre carte et vos accès équipe — la boutique client PWA reste séparée.
           </p>
 
-          <div className="mt-8 space-y-2.5 text-xs text-slate-300">
+          <div className="mt-8 space-y-2.5 text-[14px] text-slate-300">
             <div className="flex items-center gap-2.5">
               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: primaryColor }} />
               <span>Caisse PC (.exe) et accès équipe protégés par PIN</span>
@@ -252,13 +252,13 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
         <div className="relative z-10 p-8 xl:p-10">
           <motion.div
             layout
-            className="overflow-hidden rounded-2xl border border-slate-700/80 bg-[#111827] p-5 text-white shadow-2xl"
+            className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 text-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <span className="font-mono-num text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+              <span className="font-mono-num text-[14px] font-semibold uppercase tracking-[0.14em] text-[var(--text-secondary)]">
                 Aperçu Poste Caisse
               </span>
-              <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
+              <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono-num text-[14px] font-bold text-emerald-300">
                 Hors ligne prêt
               </span>
             </div>
@@ -274,7 +274,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                 <p className="truncate text-lg font-bold text-white">
                   {name.trim() || 'Innova Group'}
                 </p>
-                <p className="truncate font-mono-num text-xs text-slate-400">
+                <p className="truncate font-mono-num text-[14px] text-[var(--text-secondary)]">
                   {address.trim() || 'Adresse ou quartier'} · {starterDishes.length + productCount} plat
                   {starterDishes.length + productCount > 1 ? 's' : ''}
                 </p>
@@ -286,7 +286,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                 {starterDishes.slice(0, 3).map((d) => (
                   <div
                     key={d.id}
-                    className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900"
+                    className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-muted)]"
                   >
                     {d.imageUrl && (
                       <img
@@ -296,8 +296,8 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                       />
                     )}
                     <div className="p-1.5">
-                      <p className="truncate text-[11px] font-semibold text-white">{d.name}</p>
-                      <p className="font-mono-num text-[10px] text-slate-400">
+                      <p className="truncate text-[14px] font-semibold text-white">{d.name}</p>
+                      <p className="font-mono-num text-[14px] text-[var(--text-secondary)]">
                         {formatFcfa(d.price)}
                       </p>
                     </div>
@@ -313,7 +313,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
       <main className="flex flex-col justify-between px-4 py-6 sm:px-8 lg:col-span-7 lg:px-14 lg:py-10">
         <div className="mx-auto w-full max-w-xl">
           {/* En-tête mobile sombre */}
-          <div className="pos-grid-bg mb-6 flex items-center gap-3 rounded-2xl border border-slate-800 bg-[#0F172A] p-4 text-white lg:hidden">
+          <div className=" mb-6 flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--text-primary)] p-4 text-white lg:hidden">
             <div
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white"
               style={{ backgroundColor: primaryColor }}
@@ -324,7 +324,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
               <p className="truncate text-base font-bold">
                 {name.trim() || 'Innova Group'}
               </p>
-              <p className="font-mono-num text-[11px] text-slate-400">
+              <p className="font-mono-num text-[14px] text-[var(--text-secondary)]">
                 Caisse Pro · Configuration 4 étapes
               </p>
             </div>
@@ -332,10 +332,10 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
 
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+              <h2 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)] ">
                 {needsManager ? 'Créer votre espace caisse' : 'Assistant de configuration'}
               </h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              <p className="mt-1 text-sm text-[var(--text-secondary)] dark:text-[var(--text-secondary)]">
                 Étape {step + 1} sur 4 · modifiable à tout moment dans les réglages.
               </p>
             </div>
@@ -344,7 +344,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                 <button
                   type="button"
                   onClick={onCancel}
-                  className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-900 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="min-h-[42px] rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)] dark:border-[var(--border-subtle)] dark:bg-[var(--surface-muted)] "
                 >
                   Fermer
                 </button>
@@ -353,7 +353,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                 <button
                   type="button"
                   onClick={onSwitchToClient}
-                  className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="min-h-[42px] rounded-xl border border-[var(--border-subtle)] bg-white px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)] whitespace-nowrap dark:border-[var(--border-subtle)] dark:bg-[var(--surface-muted)] "
                 >
                   Aperçu client
                 </button>
@@ -362,7 +362,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
           </div>
 
           {/* Barre d'étapes animée avec layoutId */}
-          <div className="mt-6 grid grid-cols-4 gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 pos-shadow-panel dark:border-slate-800 dark:bg-[#111827]">
+          <div className="mt-6 grid grid-cols-4 gap-2 rounded-2xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-card dark:border-[var(--border-subtle)] bg-[var(--surface-card)]">
             {steps.map((s, idx) => {
               const Icon = s.icon;
               const active = idx === step;
@@ -372,12 +372,12 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   key={s.label}
                   type="button"
                   onClick={() => idx <= step && setStep(idx)}
-                  className={`relative flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-colors ${
+                  className={`relative flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 text-[14px] font-semibold transition-colors ${
                     active
                       ? 'text-white'
                       : done
                       ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-slate-500 dark:text-slate-400'
+                      : 'text-[var(--text-secondary)] dark:text-[var(--text-secondary)]'
                   }`}
                 >
                   {active && (
@@ -402,7 +402,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
           </div>
 
           {/* Formulaire animé par étape */}
-          <div className="mt-6 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white p-6 pos-shadow-panel sm:p-7 dark:border-[#334155] dark:bg-[#111827]">
+          <div className="mt-6 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-white p-6 shadow-card sm:p-7 bg-[var(--surface-card)]">
             <AnimatePresence mode="wait">
               {error && (
                 <motion.div
@@ -428,10 +428,10 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   className="space-y-4"
                 >
                   <div>
-                    <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    <h3 className="text-lg font-bold text-[var(--text-primary)]">
                       1. Identité du restaurant
                     </h3>
-                    <p className="mt-0.5 text-xs text-[#475569] dark:text-[#94A3B8]">
+                    <p className="mt-0.5 text-[14px] text-[var(--text-secondary)]">
                       Ces informations apparaîtront sur vos tickets et sur l’application client.
                     </p>
                   </div>
@@ -439,7 +439,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   <div>
                     <label
                       htmlFor="wiz-name"
-                      className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                      className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                     >
                       Nom du restaurant
                     </label>
@@ -449,14 +449,14 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                       placeholder="Ex. Le Grill d’Ouaga"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-base text-[#0F172A] transition focus:border-[#E8590C] focus:outline-none dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                      className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-base text-[var(--text-primary)] transition focus:border-[#E8590C] focus:outline-none dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="wiz-tagline"
-                      className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                      className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                     >
                       Phrase d’accroche (facultatif)
                     </label>
@@ -466,7 +466,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                       placeholder="Ex. Burgers smash, poulet braisé et bissap frais"
                       value={tagline}
                       onChange={(e) => setTagline(e.target.value)}
-                      className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-sm text-[#0F172A] transition focus:border-[#E8590C] focus:outline-none dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                      className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-sm text-[var(--text-primary)] transition focus:border-[#E8590C] focus:outline-none dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                     />
                   </div>
 
@@ -474,7 +474,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                     <div>
                       <label
                         htmlFor="wiz-phone"
-                        className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                        className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                       >
                         Téléphone
                       </label>
@@ -484,13 +484,13 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         placeholder="Ex. 70 00 00 00"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                        className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="wiz-address"
-                        className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                        className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                       >
                         Adresse / Quartier
                       </label>
@@ -500,13 +500,13 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         placeholder="Ex. Ouaga 2000"
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
-                        className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                        className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <span className="mb-2 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]">
+                    <span className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
                       Couleur signature
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
@@ -517,10 +517,10 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                             key={swatch.hex}
                             type="button"
                             onClick={() => setPrimaryColor(swatch.hex)}
-                            className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition ${
+                            className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3 text-[14px] font-semibold transition ${
                               selected
-                                ? 'border-[#0F172A] bg-[#F8FAFC] text-[#0F172A] dark:border-white dark:bg-[#1E293B] dark:text-white'
-                                : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1] dark:border-[#334155] dark:bg-[#111827] dark:text-[#94A3B8]'
+                                ? 'border-[var(--text-primary)] bg-[var(--surface-canvas)] text-[var(--text-primary)] dark:border-white dark:bg-[var(--surface-muted)] dark:text-white'
+                                : 'border-[var(--border-subtle)] bg-white text-[var(--text-secondary)] hover:border-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-secondary)]'
                             }`}
                           >
                             <span
@@ -531,7 +531,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                           </button>
                         );
                       })}
-                      <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-2.5 text-xs font-semibold text-[#475569] dark:border-[#334155] dark:bg-[#111827] dark:text-[#94A3B8]">
+                      <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white px-2.5 text-[14px] font-semibold text-[var(--text-secondary)] bg-[var(--surface-card)] dark:text-[var(--text-secondary)]">
                         <input
                           type="color"
                           value={primaryColor}
@@ -555,17 +555,17 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   className="space-y-4"
                 >
                   <div>
-                    <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    <h3 className="text-lg font-bold text-[var(--text-primary)]">
                       2. Premiers plats (facultatif)
                     </h3>
-                    <p className="mt-0.5 text-xs text-[#475569] dark:text-[#94A3B8]">
+                    <p className="mt-0.5 text-[14px] text-[var(--text-secondary)]">
                       Ajoutez vos premiers plats avec photo dès maintenant, ou passez directement à l’étape suivante.
                     </p>
                   </div>
 
                   {/* Sélecteur de photo studio ou upload */}
                   <div>
-                    <span className="mb-2 block text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                    <span className="mb-2 block text-[14px] font-semibold text-[var(--text-primary)]">
                       Photo du plat
                     </span>
                     <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
@@ -600,7 +600,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={uploadingPhoto}
-                        className="flex h-14 flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-[10px] font-semibold text-[#475569] transition hover:border-[#0F172A] hover:text-[#0F172A] dark:border-[#554A3C] dark:bg-[#1E293B] dark:text-[#94A3B8]"
+                        className="flex h-14 flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[14px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--text-primary)] hover:text-[var(--text-primary)] dark:border-[#554A3C] dark:bg-[var(--surface-muted)] dark:text-[var(--text-secondary)]"
                       >
                         <ImagePlus className="h-4 w-4" aria-hidden="true" />
                         <span>{uploadingPhoto ? '...' : 'Importer'}</span>
@@ -619,7 +619,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                     <div>
                       <label
                         htmlFor="wiz-dish-name"
-                        className="mb-1 block text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                        className="mb-1 block text-[14px] font-medium text-[var(--text-primary)]"
                       >
                         Nom du plat
                       </label>
@@ -629,13 +629,13 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         placeholder="Ex. Smash Burger Maison"
                         value={dishName}
                         onChange={(e) => setDishName(e.target.value)}
-                        className="min-h-[44px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="wiz-dish-cat"
-                        className="mb-1 block text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                        className="mb-1 block text-[14px] font-medium text-[var(--text-primary)]"
                       >
                         Catégorie
                       </label>
@@ -645,13 +645,13 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         placeholder="Ex. Burgers"
                         value={dishCategory}
                         onChange={(e) => setDishCategory(e.target.value)}
-                        className="min-h-[44px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="wiz-dish-price"
-                        className="mb-1 block text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                        className="mb-1 block text-[14px] font-medium text-[var(--text-primary)]"
                       >
                         Prix (FCFA)
                       </label>
@@ -662,13 +662,13 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         step={50}
                         value={dishPrice}
                         onChange={(e) => setDishPrice(e.target.value)}
-                        className="min-h-[44px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 font-mono-num text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="wiz-dish-prep"
-                        className="mb-1 block text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                        className="mb-1 block text-[14px] font-medium text-[var(--text-primary)]"
                       >
                         Préparation (min)
                       </label>
@@ -678,7 +678,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         min={1}
                         value={dishPrep}
                         onChange={(e) => setDishPrep(e.target.value)}
-                        className="min-h-[44px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 font-mono-num text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                       />
                     </div>
                   </div>
@@ -686,7 +686,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   <button
                     type="button"
                     onClick={handleAddStarterDish}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#0F172A] bg-[#0F172A] px-4 text-sm font-semibold text-white transition active:scale-[0.99] dark:border-[#F8FAFC] dark:bg-[#F8FAFC] dark:text-[#0F172A]"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--text-primary)] bg-[var(--text-primary)] px-4 text-sm font-semibold text-white transition active:scale-[0.99] dark:border-[var(--surface-canvas)] dark:text-[var(--text-primary)]"
                   >
                     <Plus className="h-4 w-4" aria-hidden="true" />
                     <span>Ajouter ce plat à la carte</span>
@@ -701,7 +701,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                             initial={{ opacity: 0, height: 0 }}
                             animate={{ opacity: 1, height: 'auto' }}
                             exit={{ opacity: 0, height: 0 }}
-                            className="flex items-center justify-between gap-3 overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 dark:border-[#334155] dark:bg-[#1E293B]"
+                            className="flex items-center justify-between gap-3 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-2.5 dark:bg-[var(--surface-muted)]"
                           >
                             <div className="flex min-w-0 items-center gap-3">
                               {d.imageUrl && (
@@ -712,10 +712,10 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                                 />
                               )}
                               <div className="min-w-0">
-                                <p className="truncate text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                                <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
                                   {d.name}
                                 </p>
-                                <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                                <p className="text-[14px] text-[var(--text-secondary)]">
                                   {d.categoryName} ·{' '}
                                   <span className="font-mono-num font-semibold">
                                     {formatFcfa(d.price)}
@@ -729,7 +729,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                               onClick={() =>
                                 setStarterDishes((prev) => prev.filter((item) => item.id !== d.id))
                               }
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-[#B42323] hover:bg-[#E03131]/10"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 text-[14px] font-semibold text-[#B42323] hover:bg-[#E03131]/10"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Retirer</span>
@@ -752,10 +752,10 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   className="space-y-4"
                 >
                   <div>
-                    <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    <h3 className="text-lg font-bold text-[var(--text-primary)]">
                       3. Paiements Orange Money & livraison
                     </h3>
-                    <p className="mt-0.5 text-xs text-[#475569] dark:text-[#94A3B8]">
+                    <p className="mt-0.5 text-[14px] text-[var(--text-secondary)]">
                       Laissez vide si vous encaissez uniquement en espèces au démarrage.
                     </p>
                   </div>
@@ -763,7 +763,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   <div>
                     <label
                       htmlFor="wiz-om"
-                      className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                      className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                     >
                       Numéro de réception Orange Money
                     </label>
@@ -773,14 +773,14 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                       placeholder="Ex. 76 00 11 22"
                       value={omNumber}
                       onChange={(e) => setOmNumber(e.target.value)}
-                      className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-base text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                      className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-base text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="wiz-ussd"
-                      className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                      className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                     >
                       Modèle USSD (modifiable à tout moment)
                     </label>
@@ -789,7 +789,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                       type="text"
                       value={ussdTemplate}
                       onChange={(e) => setUssdTemplate(e.target.value)}
-                      className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                      className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                     />
                   </div>
 
@@ -797,7 +797,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                     <div>
                       <label
                         htmlFor="wiz-fee"
-                        className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                        className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                       >
                         Frais de livraison (FCFA)
                       </label>
@@ -808,13 +808,13 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         step={100}
                         value={deliveryFee}
                         onChange={(e) => setDeliveryFee(e.target.value)}
-                        className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                        className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="wiz-mins"
-                        className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                        className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                       >
                         Délai livraison estimé (min)
                       </label>
@@ -824,7 +824,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         min={5}
                         value={deliveryMinutes}
                         onChange={(e) => setDeliveryMinutes(e.target.value)}
-                        className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                        className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                       />
                     </div>
                   </div>
@@ -832,7 +832,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   <div>
                     <label
                       htmlFor="wiz-wa"
-                      className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                      className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                     >
                       Numéro WhatsApp du propriétaire (résumé du soir)
                     </label>
@@ -842,7 +842,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                       placeholder="Ex. 22670000000"
                       value={waNumber}
                       onChange={(e) => setWaNumber(e.target.value)}
-                      className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-sm text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                      className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                     />
                   </div>
                 </motion.div>
@@ -867,10 +867,10 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                           <ShieldCheck className="h-5 w-5" aria-hidden="true" />
                         </div>
                         <div>
-                          <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                          <h3 className="text-lg font-bold text-[var(--text-primary)]">
                             4. Créez votre compte gérant
                           </h3>
-                          <p className="mt-0.5 text-xs text-[#475569] dark:text-[#94A3B8]">
+                          <p className="mt-0.5 text-[14px] text-[var(--text-secondary)]">
                             Ce code PIN à 4 chiffres protège vos réglages, vos prix et vos rapports.
                           </p>
                         </div>
@@ -879,7 +879,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                       <div>
                         <label
                           htmlFor="wiz-mgr-name"
-                          className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                          className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                         >
                           Nom complet du gérant
                         </label>
@@ -889,7 +889,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                           placeholder="Ex. Moussa Sawadogo"
                           value={managerName}
                           onChange={(e) => setManagerName(e.target.value)}
-                          className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-base text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                          className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-base text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                         />
                       </div>
 
@@ -897,7 +897,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                         <div>
                           <label
                             htmlFor="wiz-mgr-pin"
-                            className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                            className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                           >
                             Code PIN (4 chiffres)
                           </label>
@@ -909,13 +909,13 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                             placeholder="••••"
                             value={managerPin}
                             onChange={(e) => setManagerPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                            className="min-h-[52px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-center font-mono-num text-xl font-bold tracking-[0.4em] text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                            className="min-h-[52px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-center font-mono-num text-xl font-bold tracking-[0.4em] text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                           />
                         </div>
                         <div>
                           <label
                             htmlFor="wiz-mgr-pin-confirm"
-                            className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                            className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                           >
                             Confirmer le PIN
                           </label>
@@ -929,29 +929,29 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                             onChange={(e) =>
                               setManagerPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 4))
                             }
-                            className="min-h-[52px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-center font-mono-num text-xl font-bold tracking-[0.4em] text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                            className="min-h-[52px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-center font-mono-num text-xl font-bold tracking-[0.4em] text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
                           />
                         </div>
                       </div>
-                      <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                      <p className="text-[14px] text-[var(--text-secondary)]">
                         Vous pourrez ajouter vos caissiers et autres comptes ensuite dans Réglages &gt; Utilisateurs.
                       </p>
                     </>
                   ) : (
                     <>
-                      <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      <h3 className="text-lg font-bold text-[var(--text-primary)]">
                         4. Équipe et accès PIN
                       </h3>
-                      <p className="text-sm text-[#475569] dark:text-[#94A3B8]">
+                      <p className="text-sm text-[var(--text-secondary)]">
                         {users.filter((u) => u.active).length} compte(s) actif(s) configuré(s). Gérez vos accès depuis Réglages &gt; Utilisateurs.
                       </p>
-                      <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0] dark:divide-[#334155] dark:border-[#334155]">
+                      <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] dark:divide-[var(--border-subtle)] ">
                         {users.map((u) => (
                           <div key={u.id} className="flex items-center justify-between px-4 py-3 text-sm">
-                            <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                            <span className="font-semibold text-[var(--text-primary)]">
                               {u.name}
                             </span>
-                            <span className="text-[#475569] dark:text-[#94A3B8]">{u.role}</span>
+                            <span className="text-[var(--text-secondary)]">{u.role}</span>
                           </div>
                         ))}
                       </div>
@@ -961,7 +961,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
               )}
             </AnimatePresence>
 
-            <div className="mt-7 flex items-center justify-between gap-3 border-t border-[#E2E8F0] pt-5 dark:border-[#334155]">
+            <div className="mt-7 flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-5 ">
               <button
                 type="button"
                 disabled={step === 0}
@@ -969,7 +969,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   setError(null);
                   setStep((s) => Math.max(0, s - 1));
                 }}
-                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-4 text-sm font-semibold text-[#0F172A] transition hover:bg-[#E2E8F0] disabled:opacity-40 dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--border-subtle)] disabled:opacity-40 bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 <span>Précédent</span>
@@ -998,7 +998,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
             </div>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#475569] dark:text-[#94A3B8]">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 px-1 text-[14px] text-[var(--text-secondary)]">
             <span>Innova Group · Conçu par Sawadogo Ange Stéphane</span>
             <div className="flex items-center gap-3">
               <button
@@ -1007,7 +1007,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   setLegalTab('privacy');
                   setLegalOpen(true);
                 }}
-                className="font-semibold underline hover:text-[#0F172A] dark:hover:text-[#F8FAFC]"
+                className="font-semibold underline hover:text-[var(--text-primary)] dark:hover:text-[var(--text-primary)]"
               >
                 Confidentialité
               </button>
@@ -1017,7 +1017,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   setLegalTab('terms');
                   setLegalOpen(true);
                 }}
-                className="font-semibold underline hover:text-[#0F172A] dark:hover:text-[#F8FAFC]"
+                className="font-semibold underline hover:text-[var(--text-primary)] dark:hover:text-[var(--text-primary)]"
               >
                 Mentions légales
               </button>

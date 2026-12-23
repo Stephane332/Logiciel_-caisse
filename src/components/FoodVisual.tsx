@@ -96,7 +96,7 @@ export const FoodVisual: React.FC<{
 
       {soldOut && (
         <div className="absolute inset-0 flex items-end justify-center bg-[#1F1B16]/35 p-2.5">
-          <span className="w-full rounded-lg bg-[#1F1B16]/90 px-2.5 py-1.5 text-center text-xs font-semibold text-white backdrop-blur-xs">
+          <span className="w-full rounded-lg bg-[#1F1B16]/90 px-2.5 py-1.5 text-center text-[14px] font-semibold text-white backdrop-blur-xs">
             Épuisé
           </span>
         </div>

@@ -29,6 +29,9 @@ jobs:
       - name: Installer les dépendances du projet
         run: npm ci || npm install
 
+      - name: Lancer les tests métier et sécurité
+        run: npm test
+
       - name: Compiler l’application web (Vite)
         run: npm run build
 

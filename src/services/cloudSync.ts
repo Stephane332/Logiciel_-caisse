@@ -33,6 +33,7 @@ import {
   handleFirestoreError,
   testConnection,
 } from './firebase';
+import { applyServerClockSample } from './clock';
 
 const MAX_LEN = {
   id: 128,
@@ -110,6 +111,105 @@ export interface CloudRestaurantSnapshot {
 
 export async function initCloudConnection(): Promise<boolean> {
   return testConnection();
+}
+
+const STORAGE_POS_DEVICE_ID_KEY = 'innova_pos_device_id_v1';
+
+export function getOrCreatePosDeviceId(): string {
+  try {
+    let id = localStorage.getItem(STORAGE_POS_DEVICE_ID_KEY);
+    if (!id) {
+      id = `pos-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
+      localStorage.setItem(STORAGE_POS_DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return 'pos-default-device';
+  }
+}
+
+/**
+ * C3 — Mesure le décalage exact entre l'horloge serveur Firestore et l'horloge locale.
+ */
+export async function syncServerClockOffset(restaurantIdRaw: string): Promise<number> {
+  const restaurantId = safeId(restaurantIdRaw);
+  try {
+    // Utilise le document vitrine / serveur pour obtenir le timestamp serveur Firestore
+    const clockRef = doc(fsDb, 'restaurants', restaurantId, 'meta', 'serverClock');
+    if (auth.currentUser?.emailVerified) {
+      await setDoc(clockRef, { updatedAt: serverTimestamp() }, { merge: true });
+    }
+    const snap = await getDoc(clockRef);
+    const ts = snap.exists() ? snap.data().updatedAt : undefined;
+    if (ts && typeof ts === 'object' && 'toMillis' in ts) {
+      return applyServerClockSample((ts as Timestamp).toMillis(), Date.now());
+    }
+  } catch {
+    // Fallback silencieux si hors ligne ou droits insuffisants
+  }
+  return 0;
+}
+
+export interface ActiveWriterLockState {
+  deviceId: string;
+  label: 'PC' | 'TEL';
+  lastHeartbeatIso: string;
+}
+
+/**
+ * H3 — Verrou d'appareil actif dans Firestore : un seul poste vend à la fois.
+ */
+export async function acquireActiveWriterLock(
+  restaurantIdRaw: string,
+  deviceId: string,
+  label: 'PC' | 'TEL'
+): Promise<boolean> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
+  const restaurantId = safeId(restaurantIdRaw);
+  try {
+    const lockRef = doc(fsDb, 'restaurants', restaurantId, 'meta', 'activeWriter');
+    await setDoc(
+      lockRef,
+      {
+        deviceId: clip(deviceId, MAX_LEN.id),
+        label,
+        lastHeartbeatIso: new Date().toISOString(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeActiveWriterLock(
+  restaurantIdRaw: string,
+  onLock: (state: ActiveWriterLockState | null) => void
+): () => void {
+  const restaurantId = safeId(restaurantIdRaw);
+  return onSnapshot(
+    doc(fsDb, 'restaurants', restaurantId, 'meta', 'activeWriter'),
+    (snap) => {
+      if (!snap.exists()) {
+        onLock(null);
+        return;
+      }
+      const d = snap.data();
+      onLock({
+        deviceId: String(d.deviceId || ''),
+        label: d.label === 'TEL' ? 'TEL' : 'PC',
+        lastHeartbeatIso:
+          typeof d.lastHeartbeatIso === 'string'
+            ? d.lastHeartbeatIso
+            : tsToIso(d.updatedAt),
+      });
+    },
+    () => {
+      onLock(null);
+    }
+  );
 }
 
 /**

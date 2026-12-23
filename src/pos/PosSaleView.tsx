@@ -6,7 +6,6 @@ import {
   PauseCircle,
   PlayCircle,
   Plus,
-  RotateCcw,
   Search,
   ShoppingBag,
   Trash2,
@@ -22,14 +21,15 @@ import type {
   OrderType,
   Product,
 } from '../core/types';
-import { HERO_SHOWCASE_IMAGE } from '../services/media';
 import { FoodVisual } from '../components/FoodVisual';
 import { InlineAlert } from '../components/StatusLabel';
+import { Button, EmptyState } from '../components/ui';
 
 interface PosSaleViewProps {
   db: AppDatabase;
   orderType: OrderType;
   cart: OrderLineSnapshot[];
+  ticketNumber: string;
   readOnly: boolean;
   dayClosed: boolean;
   onOrderTypeChange: (type: OrderType) => void;
@@ -45,6 +45,7 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
   db,
   orderType,
   cart,
+  ticketNumber,
   readOnly,
   dayClosed,
   onOrderTypeChange,
@@ -57,10 +58,10 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [bumpKey, setBumpKey] = useState(0);
+  const [heldOpen, setHeldOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const brand = db.restaurant.primaryColor || '#E8590C';
+  const brand = db.restaurant.primaryColor || 'var(--brand)';
 
   const activeCategories = useMemo(
     () => db.categories.filter((c) => c.active).sort((a, b) => a.sortOrder - b.sortOrder),
@@ -82,9 +83,8 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
   const subtotal = computeSubtotal(cart);
   const deliveryFee = orderType === 'livraison' ? db.restaurant.deliveryFee : 0;
   const total = computeOrderTotal(subtotal, deliveryFee, 0);
-  const itemCount = cart.reduce((s, l) => s + l.quantity, 0);
 
-  // Raccourcis clavier caisse : "/" recherche, Entrée encaisser, Ctrl+Z retirer dernier ajout
+  // Raccourcis clavier caisse : "/" recherche, Entrée encaisser, Ctrl+Z annuler dernier ajout
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -142,7 +142,6 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
         },
       ]);
     }
-    setBumpKey((k) => k + 1);
   };
 
   const updateQty = (productId: string, delta: number) => {
@@ -153,83 +152,33 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
     onCartChange(next);
   };
 
+  const removeLine = (productId: string) => {
+    if (readOnly || dayClosed) return;
+    onCartChange(cart.filter((l) => l.productId !== productId));
+  };
+
   const hasAnyProducts = db.products.some((p) => p.active);
 
   return (
-    <div className="flex h-full flex-col gap-4 lg:flex-row">
-      {/* Zone gauche : Catégories, recherche et grille produits */}
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        {readOnly && (
-          <InlineAlert
-            tone="warning"
-            title="Mode lecture seule"
-            description="Le téléphone de secours est actuellement actif en vente. Reprenez la main dans Réglages."
-          />
-        )}
+    <div className="flex h-full flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,65fr)_minmax(340px,35fr)] lg:items-start">
+      {/* Zone gauche (~65%) : Catégories + recherche + grille 4 colonnes */}
+      <div className="flex min-w-0 flex-col gap-4">
         {dayClosed && (
           <InlineAlert
             tone="danger"
             title="Journée clôturée"
-            description="Cette journée est verrouillée. Ouvrez une nouvelle journée dans Clôture pour reprendre les ventes."
+            description="Ouvrez une nouvelle journée dans Clôture pour reprendre les ventes."
           />
         )}
 
+        {/* Rangée unique : pastilles catégories (48px, Tout en premier) + recherche discrète */}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[220px] flex-1">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#475569]"
-              aria-hidden="true"
-            />
-            <input
-              ref={searchRef}
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Rechercher un plat (raccourci /)"
-              aria-label="Rechercher un plat"
-              className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-white pl-10 pr-4 text-sm text-[#0F172A] pos-shadow-panel placeholder:text-[#475569] focus:border-[#E8590C] focus:outline-none dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
-            />
-          </div>
-
-          {db.heldOrders.length > 0 && (
-            <div className="flex items-center gap-2 overflow-x-auto">
-              {db.heldOrders.map((h) => (
-                <motion.div
-                  key={h.id}
-                  initial={{ scale: 0.9, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#F59F00]/45 bg-[#F59F00]/12 px-2 py-1"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onResumeHeld(h)}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 px-2 text-xs font-semibold text-[#6F4600] dark:text-[#FFD170]"
-                  >
-                    <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                    <span>Reprendre {h.label}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Supprimer ${h.label}`}
-                    onClick={() => onDeleteHeld(h.id)}
-                    className="inline-flex min-h-[36px] items-center rounded-lg px-1.5 text-xs text-[#6F4600] hover:bg-black/10 dark:text-[#FFD170]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </motion.div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Onglets catégories animés avec layoutId */}
-        {activeCategories.length > 0 && (
           <div
             role="tablist"
-            aria-label="Catégories de plats"
-            className="flex items-center gap-1.5 overflow-x-auto pb-1"
+            aria-label="Catégories"
+            className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1"
           >
-            {[{ id: 'all', name: 'Tout voir' }, ...activeCategories].map((cat) => {
+            {[{ id: 'all', name: 'Tout' }, ...activeCategories].map((cat) => {
               const active = selectedCategory === cat.id;
               return (
                 <button
@@ -238,170 +187,198 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`relative min-h-[44px] shrink-0 rounded-xl border px-4 text-sm font-semibold whitespace-nowrap transition-colors ${
+                  className={`min-h-[48px] shrink-0 rounded-[12px] border px-4 text-[14px] font-bold whitespace-nowrap transition-colors ${
                     active
-                      ? 'border-transparent text-white dark:text-[#0F172A]'
-                      : 'border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]'
+                      ? 'border-transparent text-white shadow-sm'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
                   }`}
+                  style={active ? { backgroundColor: brand } : undefined}
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="sale-cat-pill"
-                      transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                      className="absolute inset-0 rounded-xl bg-[#0F172A] dark:bg-[#F8FAFC]"
-                    />
-                  )}
-                  <span className="relative z-10">{cat.name}</span>
+                  {cat.name}
                 </button>
               );
             })}
           </div>
-        )}
 
-        {/* Grille produits ou état vide éditorial */}
-        {!hasAnyProducts ? (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white p-6 text-center pos-shadow-panel sm:p-10 dark:border-[#334155] dark:bg-[#111827]"
-          >
-            <div className="relative mb-5 h-44 w-full max-w-md overflow-hidden rounded-2xl">
-              <img
-                src={db.restaurant.heroImageUrl || HERO_SHOWCASE_IMAGE}
-                alt="Illustration de plats à ajouter"
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
-              <p className="absolute bottom-3 left-4 right-4 text-left text-sm font-semibold text-white">
-                Votre future vitrine client et votre grille caisse
-              </p>
-            </div>
-            <h3 className="text-xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
-              Aucun plat dans votre menu
-            </h3>
-            <p className="mt-1.5 max-w-sm text-sm text-[#475569] dark:text-[#94A3B8]">
-              Commencez par ajouter vos plats avec leurs photos et prix pour lancer votre première vente en quelques secondes.
-            </p>
-            {onGoToMenu && (
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                onClick={onGoToMenu}
-                className="mt-5 inline-flex min-h-[52px] items-center gap-2 rounded-xl px-6 text-sm font-bold text-white shadow-md"
-                style={{ backgroundColor: brand }}
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Ajouter mon premier plat</span>
-              </motion.button>
-            )}
-          </motion.div>
-        ) : filteredProducts.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-[#E2E8F0] bg-white p-10 text-center dark:border-[#334155] dark:bg-[#111827]">
-            <p className="text-base font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-              Aucun plat trouvé
-            </p>
-            <p className="mt-1 text-sm text-[#475569] dark:text-[#94A3B8]">
-              Modifiez votre recherche ou changez de catégorie.
-            </p>
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E2E8F0] px-4 text-sm font-semibold hover:bg-[#E2E8F0] dark:border-[#334155]"
-              >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                <span>Réinitialiser</span>
-              </button>
-            )}
+          <div className="relative w-full sm:w-56">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]"
+              aria-hidden="true"
+            />
+            <input
+              ref={searchRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Rechercher"
+              aria-label="Rechercher un produit"
+              className="min-h-[48px] w-full rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] pl-10 pr-3 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--brand)] focus:outline-none"
+            />
           </div>
+        </div>
+
+        {/* Grille produits 4 colonnes (ou état vide court sans grande photo) */}
+        {!hasAnyProducts ? (
+          <EmptyState
+            title="Aucun produit au menu"
+            description="Ajoutez vos plats pour commencer à encaisser."
+            action={
+              onGoToMenu ? (
+                <Button variant="primary" size="lg" onClick={onGoToMenu}>
+                  <Plus className="h-5 w-5" aria-hidden="true" />
+                  <span>Ajouter mon premier plat</span>
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : filteredProducts.length === 0 ? (
+          <EmptyState
+            title="Aucun résultat"
+            description="Changez de catégorie ou effacez votre recherche."
+            action={
+              searchQuery ? (
+                <Button variant="secondary" onClick={() => setSearchQuery('')}>
+                  Tout afficher
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
-          <motion.div
-            layout
-            className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 xl:grid-cols-4"
-          >
-            {filteredProducts.map((product, index) => {
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {filteredProducts.map((product) => {
               const avail = getProductAvailability(product, db.stockMovements, db.orders);
               const qtyInCart = cart.find((l) => l.productId === product.id)?.quantity ?? 0;
+              const disabled = !avail.isAvailable || readOnly || dayClosed;
+
               return (
                 <motion.button
                   key={product.id}
-                  layout
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.22, delay: Math.min(index * 0.03, 0.24) }}
-                  whileHover={avail.isAvailable && !readOnly && !dayClosed ? { y: -2 } : undefined}
-                  whileTap={avail.isAvailable && !readOnly && !dayClosed ? { scale: 0.97 } : undefined}
                   type="button"
-                  disabled={!avail.isAvailable || readOnly || dayClosed}
+                  disabled={disabled}
+                  whileTap={disabled ? undefined : { scale: 0.96 }}
                   onClick={() => addToCart(product)}
-                  className={`group flex flex-col rounded-2xl border p-2.5 text-left pos-shadow-panel transition-colors ${
+                  className={`relative flex flex-col overflow-hidden rounded-[12px] border bg-[var(--surface-card)] p-2 text-left shadow-card transition-colors ${
                     !avail.isAvailable
-                      ? 'cursor-not-allowed border-[#E2E8F0] bg-[#E2E8F0]/60 opacity-75 dark:border-[#334155] dark:bg-[#111827]/50'
+                      ? 'cursor-not-allowed border-[var(--border-subtle)] opacity-60'
                       : qtyInCart > 0
-                      ? 'bg-white dark:bg-[#111827]'
-                      : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1] dark:border-[#334155] dark:bg-[#111827] dark:hover:border-[#554A3C]'
+                      ? 'border-[var(--brand)]'
+                      : 'border-[var(--border-subtle)] hover:border-[var(--brand)]/60'
                   }`}
-                  style={qtyInCart > 0 && avail.isAvailable ? { borderColor: brand } : undefined}
                 >
-                  <FoodVisual product={product} className="aspect-[4/3] w-full" soldOut={!avail.isAvailable} />
-                  <div className="mt-2.5 flex flex-1 flex-col justify-between gap-1.5 px-1 pb-0.5">
-                    <span className="line-clamp-2 text-sm font-bold leading-snug text-[#0F172A] dark:text-[#F8FAFC]">
+                  <div className="relative">
+                    <FoodVisual
+                      product={product}
+                      className="aspect-[4/3] w-full"
+                      soldOut={!avail.isAvailable}
+                    />
+                    {qtyInCart > 0 && avail.isAvailable && (
+                      <motion.span
+                        key={`${product.id}-${qtyInCart}`}
+                        initial={{ scale: 0.6 }}
+                        animate={{ scale: 1 }}
+                        className="absolute right-2 top-2 flex h-7 min-w-[28px] items-center justify-center rounded-full px-1.5 font-mono-num text-[14px] font-extrabold text-white shadow-md"
+                        style={{ backgroundColor: brand }}
+                      >
+                        {qtyInCart}
+                      </motion.span>
+                    )}
+                  </div>
+
+                  <div className="mt-2 px-1 pb-1">
+                    <p className="truncate text-[14px] font-bold text-[var(--text-primary)]">
                       {product.name}
-                    </span>
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-mono-num text-xs font-extrabold whitespace-nowrap text-[#0F172A] sm:text-[13px] dark:text-[#F8FAFC]">
-                        {formatFcfa(product.price)}
-                      </span>
-                      {qtyInCart > 0 ? (
-                        <motion.span
-                          key={`${product.id}-${qtyInCart}`}
-                          initial={{ scale: 0.7 }}
-                          animate={{ scale: 1 }}
-                          transition={{ type: 'spring', stiffness: 520, damping: 20 }}
-                          className="shrink-0 rounded-lg px-2 py-0.5 font-mono-num text-xs font-bold whitespace-nowrap text-white"
-                          style={{ backgroundColor: brand }}
-                        >
-                          x{qtyInCart}
-                        </motion.span>
-                      ) : product.trackStock && avail.isAvailable ? (
-                        <span
-                          className={`shrink-0 whitespace-nowrap text-[11px] ${
-                            avail.isLowStock
-                              ? 'font-semibold text-[#9A6300] dark:text-[#FFD170]'
-                              : 'text-[#475569] dark:text-[#94A3B8]'
-                          }`}
-                        >
-                          {avail.availableStock} rest.
-                        </span>
-                      ) : null}
-                    </div>
+                    </p>
+                    <p
+                      className={`mt-0.5 font-mono-num text-[14px] font-extrabold ${
+                        avail.isAvailable
+                          ? 'text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] line-through'
+                      }`}
+                    >
+                      {formatFcfa(product.price)}
+                    </p>
                   </div>
                 </motion.button>
               );
             })}
-          </motion.div>
+          </div>
         )}
       </div>
 
-      {/* Zone droite : Panier & bouton principal Encaisser */}
-      <aside className="flex w-full shrink-0 flex-col rounded-2xl border border-[#E2E8F0] bg-white p-4 pos-shadow-panel lg:w-[360px] xl:w-[390px] dark:border-[#334155] dark:bg-[#111827]">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
-            Panier en cours
-          </h2>
-          <motion.span
-            key={bumpKey}
-            initial={{ scale: 1.2 }}
-            animate={{ scale: 1 }}
-            transition={{ type: 'spring', stiffness: 500, damping: 22 }}
-            className="font-mono-num text-xs font-semibold text-[#475569] dark:text-[#94A3B8]"
-          >
-            {itemCount} article{itemCount > 1 ? 's' : ''}
-          </motion.span>
+      {/* Zone droite (~35%) : Ticket en cours toujours visible */}
+      <aside className="sticky top-[76px] flex flex-col rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 shadow-card">
+        {/* 1. Titre Commande en cours + numéro de ticket + pastille Attente */}
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-[18px] font-extrabold text-[var(--text-primary)]">
+              Commande en cours
+            </h2>
+            <p className="font-mono-num text-[14px] font-semibold text-[var(--text-secondary)]">
+              {ticketNumber}
+            </p>
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setHeldOpen((v) => !v)}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border px-3 text-[14px] font-bold whitespace-nowrap ${
+                db.heldOrders.length > 0
+                  ? 'border-[var(--status-warning)]/45 bg-[var(--status-warning)]/12 text-[var(--status-warning)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <span>Attente ({db.heldOrders.length})</span>
+            </button>
+
+            {heldOpen && (
+              <div className="absolute right-0 z-20 mt-2 w-72 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 shadow-lg">
+                <p className="mb-2 text-[14px] font-bold text-[var(--text-primary)]">
+                  Commandes en attente
+                </p>
+                {db.heldOrders.length === 0 ? (
+                  <p className="py-3 text-center text-[14px] text-[var(--text-secondary)]">
+                    Aucune commande en attente
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {db.heldOrders.map((h) => (
+                      <div
+                        key={h.id}
+                        className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-2"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onResumeHeld(h);
+                            setHeldOpen(false);
+                          }}
+                          className="flex min-h-[40px] flex-1 items-center gap-2 text-left text-[14px] font-semibold text-[var(--text-primary)]"
+                        >
+                          <PlayCircle className="h-4 w-4 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+                          <span>
+                            {h.label} · {h.lines.reduce((s, l) => s + l.quantity, 0)} art.
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Supprimer ${h.label}`}
+                          onClick={() => onDeleteHeld(h.id)}
+                          className="flex h-10 w-10 items-center justify-center rounded-[8px] text-[var(--text-secondary)] hover:bg-[var(--status-danger)]/10 hover:text-[var(--status-danger)]"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Type de commande animé */}
-        <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-[#F8FAFC] p-1 dark:bg-[#0B1120]">
+        {/* 2. Trois boutons côte à côte : Sur place, À emporter, Livraison */}
+        <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-[12px] bg-[var(--surface-muted)] p-1">
           {(
             [
               { id: 'sur_place', icon: Utensils },
@@ -415,38 +392,25 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
                 key={id}
                 type="button"
                 onClick={() => onOrderTypeChange(id)}
-                className={`relative flex min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                className={`flex min-h-[48px] items-center justify-center gap-1 rounded-[10px] px-1 text-[14px] font-semibold whitespace-nowrap transition-colors ${
                   active
-                    ? 'text-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475569] hover:text-[#0F172A] dark:text-[#94A3B8]'
+                    ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="order-type-pill"
-                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                    className="absolute inset-0 rounded-lg bg-white shadow-xs dark:bg-[#1E293B]"
-                  />
-                )}
-                <span className="relative z-10 flex items-center gap-1">
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{orderTypeLabel(id)}</span>
-                </span>
+                <Icon className="hidden h-4 w-4 shrink-0 xl:block" aria-hidden="true" />
+                <span>{orderTypeLabel(id)}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Lignes panier animées */}
-        <div className="mt-4 min-h-[160px] max-h-[380px] flex-1 space-y-2 overflow-y-auto pr-1">
+        {/* 3. Lignes du ticket (48px - / + / corbeille) */}
+        <div className="mt-4 min-h-[160px] max-h-[360px] flex-1 space-y-2.5 overflow-y-auto pr-1">
           {cart.length === 0 ? (
-            <div className="flex h-full min-h-[160px] flex-col items-center justify-center rounded-xl border border-dashed border-[#E2E8F0] px-4 py-8 text-center dark:border-[#334155]">
-              <ShoppingBag className="h-6 w-6 text-[#475569] dark:text-[#94A3B8]" aria-hidden="true" />
-              <p className="mt-2 text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-                Panier vide
-              </p>
-              <p className="mt-0.5 text-xs text-[#475569] dark:text-[#94A3B8]">
-                Touchez un plat pour démarrer la vente.
+            <div className="flex h-40 items-center justify-center rounded-[12px] border border-dashed border-[var(--border-subtle)] px-4 text-center">
+              <p className="text-[14px] font-medium text-[var(--text-secondary)]">
+                Touchez un produit pour commencer
               </p>
             </div>
           ) : (
@@ -455,42 +419,50 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
                 <motion.div
                   key={line.productId}
                   layout
-                  initial={{ opacity: 0, x: 16 }}
+                  initial={{ opacity: 0, x: 12 }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -16 }}
-                  transition={{ duration: 0.18 }}
-                  className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] pb-2.5 dark:border-[#334155]"
+                  exit={{ opacity: 0, x: -12 }}
+                  transition={{ duration: 0.15 }}
+                  className="flex flex-col gap-2 border-b border-[var(--border-subtle)] pb-2.5"
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="min-w-0 truncate text-[14px] font-bold text-[var(--text-primary)]">
                       {line.productName}
                     </p>
-                    <p className="font-mono-num text-xs text-[#475569] dark:text-[#94A3B8]">
+                    <span className="shrink-0 font-mono-num text-[14px] font-bold text-[var(--text-primary)]">
                       {formatFcfa(line.unitPrice * line.quantity)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.9 }}
-                      aria-label={`Retirer un ${line.productName}`}
-                      onClick={() => updateQty(line.productId, -1)}
-                      className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
-                    >
-                      <Minus className="h-4 w-4" aria-hidden="true" />
-                    </motion.button>
-                    <span className="w-7 text-center font-mono-num text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                      {line.quantity}
                     </span>
-                    <motion.button
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Retirer un ${line.productName}`}
+                        onClick={() => updateQty(line.productId, -1)}
+                        className="flex h-12 w-12 items-center justify-center rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                      >
+                        <Minus className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <span className="w-8 text-center font-mono-num text-[18px] font-bold text-[var(--text-primary)]">
+                        {line.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Ajouter un ${line.productName}`}
+                        onClick={() => updateQty(line.productId, 1)}
+                        className="flex h-12 w-12 items-center justify-center rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <button
                       type="button"
-                      whileTap={{ scale: 0.9 }}
-                      aria-label={`Ajouter un ${line.productName}`}
-                      onClick={() => updateQty(line.productId, 1)}
-                      className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+                      aria-label={`Supprimer ${line.productName}`}
+                      onClick={() => removeLine(line.productId)}
+                      className="flex h-12 w-12 items-center justify-center rounded-[10px] text-[var(--text-secondary)] hover:bg-[var(--status-danger)]/10 hover:text-[var(--status-danger)]"
                     >
-                      <Plus className="h-4 w-4" aria-hidden="true" />
-                    </motion.button>
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
                   </div>
                 </motion.div>
               ))}
@@ -498,42 +470,40 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
           )}
         </div>
 
-        {/* Totaux et actions */}
-        <div className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-4 dark:border-[#334155]">
-          <div className="flex items-center justify-between text-sm text-[#475569] dark:text-[#94A3B8]">
-            <span>Sous-total</span>
-            <span className="font-mono-num">{formatFcfa(subtotal)}</span>
-          </div>
+        {/* 5. Total 36px gras + 6. Bouton Encaisser 64px orange + 7. Liens discrets */}
+        <div className="mt-4 space-y-3 border-t border-[var(--border-subtle)] pt-4">
           {deliveryFee > 0 && (
-            <div className="flex items-center justify-between text-sm text-[#475569] dark:text-[#94A3B8]">
-              <span>Frais de livraison</span>
-              <span className="font-mono-num">{formatFcfa(deliveryFee)}</span>
+            <div className="flex items-center justify-between text-[14px] text-[var(--text-secondary)]">
+              <span>Livraison</span>
+              <span className="font-mono-num font-semibold">{formatFcfa(deliveryFee)}</span>
             </div>
           )}
-          <div className="flex items-baseline justify-between pt-1">
-            <span className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">Total</span>
-            <span className="font-mono-num text-3xl font-extrabold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[18px] font-bold text-[var(--text-primary)]">Total</span>
+            <span className="font-mono-num text-[36px] font-extrabold leading-none tracking-tight text-[var(--text-primary)]">
               {formatFcfa(total)}
             </span>
           </div>
 
-          <motion.button
+          <button
             type="button"
-            whileTap={cart.length > 0 && !readOnly && !dayClosed ? { scale: 0.98 } : undefined}
             disabled={cart.length === 0 || readOnly || dayClosed}
             onClick={onOpenPayment}
-            className="mt-2 flex min-h-[56px] w-full items-center justify-center rounded-xl px-4 text-base font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:opacity-45"
-            style={{ backgroundColor: brand }}
+            className="flex min-h-[64px] w-full items-center justify-center rounded-[12px] px-4 text-[18px] font-extrabold text-white shadow-sm transition-opacity active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+            style={{
+              backgroundColor: cart.length === 0 || readOnly || dayClosed ? 'var(--text-secondary)' : brand,
+            }}
           >
-            Encaisser
-          </motion.button>
+            {cart.length > 0 ? `Encaisser ${formatFcfa(total)}` : 'Encaisser'}
+          </button>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="flex items-center justify-between px-1">
             <button
               type="button"
               disabled={cart.length === 0 || readOnly}
               onClick={onHoldOrder}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#E2E8F0] disabled:opacity-40 dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+              className="inline-flex min-h-[48px] items-center gap-1.5 text-[14px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               <PauseCircle className="h-4 w-4" aria-hidden="true" />
               <span>Mettre en attente</span>
@@ -542,7 +512,7 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
               type="button"
               disabled={cart.length === 0}
               onClick={() => onCartChange([])}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#475569] hover:bg-[#E2E8F0] disabled:opacity-40 dark:border-[#334155] dark:bg-[#111827] dark:text-[#94A3B8]"
+              className="inline-flex min-h-[48px] items-center gap-1.5 text-[14px] font-semibold text-[var(--text-secondary)] hover:text-[var(--status-danger)] disabled:opacity-40"
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
               <span>Vider</span>

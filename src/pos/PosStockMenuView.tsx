@@ -124,23 +124,23 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
+          <h2 className="text-2xl font-extrabold text-[var(--text-primary)]">
             Stock et menu
           </h2>
-          <p className="text-sm text-[#475569] dark:text-[#94A3B8]">
+          <p className="text-sm text-[var(--text-secondary)]">
             Ajoutez vos catégories, vos plats avec photos et suivez vos stocks par mouvement.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white p-1 dark:border-[#334155] dark:bg-[#111827]">
+          <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-white p-1 bg-[var(--surface-card)]">
             <button
               type="button"
               onClick={() => setTab('products')}
               className={`min-h-[40px] rounded-lg px-3 text-sm font-semibold ${
                 tab === 'products'
-                  ? 'bg-[#0F172A] text-white dark:bg-[#F8FAFC] dark:text-[#0F172A]'
-                  : 'text-[#475569] dark:text-[#94A3B8]'
+                  ? 'bg-[var(--text-primary)] text-white dark:text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)]'
               }`}
             >
               Produits ({db.products.length})
@@ -150,8 +150,8 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
               onClick={() => setTab('movements')}
               className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${
                 tab === 'movements'
-                  ? 'bg-[#0F172A] text-white dark:bg-[#F8FAFC] dark:text-[#0F172A]'
-                  : 'text-[#475569] dark:text-[#94A3B8]'
+                  ? 'bg-[var(--text-primary)] text-white dark:text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)]'
               }`}
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />
@@ -188,7 +188,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center pos-shadow-panel dark:border-[#334155] dark:bg-[#111827]"
+            className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-white p-10 text-center shadow-card bg-[var(--surface-card)]"
           >
             <div className="mb-5 grid grid-cols-3 gap-2.5 sm:grid-cols-5">
               {STUDIO_DISH_IMAGES.map((img) => (
@@ -200,10 +200,10 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                 />
               ))}
             </div>
-            <h3 className="text-xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
+            <h3 className="text-xl font-extrabold text-[var(--text-primary)]">
               Votre carte est vide pour le moment
             </h3>
-            <p className="mt-1.5 max-w-md text-sm text-[#475569] dark:text-[#94A3B8]">
+            <p className="mt-1.5 max-w-md text-sm text-[var(--text-secondary)]">
               Créez votre premier plat en choisissant une photo studio ou en important vos propres clichés depuis votre appareil.
             </p>
             {canEditMenu && (
@@ -220,10 +220,10 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
             )}
           </motion.div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-[#E2E8F0] bg-white pos-shadow-panel dark:border-[#334155] dark:bg-[#111827]">
+          <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-white shadow-card bg-[var(--surface-card)]">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
-                <tr className="border-b border-[#E2E8F0] text-xs font-semibold text-[#475569] dark:border-[#334155] dark:text-[#94A3B8]">
+                <tr className="border-b border-[var(--border-subtle)] text-[14px] font-semibold text-[var(--text-secondary)] dark:text-[var(--text-secondary)]">
                   <th className="px-4 py-3">Plat</th>
                   <th className="px-4 py-3">Prix</th>
                   <th className="px-4 py-3">Prép.</th>
@@ -232,7 +232,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
+              <tbody className="divide-y divide-[var(--border-subtle)] dark:divide-[var(--border-subtle)]">
                 {db.products.map((p) => {
                   const avail = getProductAvailability(p, db.stockMovements, db.orders);
                   const catName = db.categories.find((c) => c.id === p.categoryId)?.name || '—';
@@ -244,33 +244,33 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                             <FoodVisual product={p} className="h-11 rounded-lg" />
                           </div>
                           <div className="min-w-0">
-                            <p className="truncate font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                            <p className="truncate font-semibold text-[var(--text-primary)]">
                               {p.name}
                             </p>
-                            <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                            <p className="text-[14px] text-[var(--text-secondary)]">
                               {catName} · {p.resellable ? 'Revendable' : 'Non revendable'}
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-mono-num font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      <td className="px-4 py-3 font-mono-num font-bold text-[var(--text-primary)]">
                         {formatFcfa(p.price)}
                       </td>
-                      <td className="px-4 py-3 font-mono-num text-[#475569] dark:text-[#94A3B8]">
+                      <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)]">
                         {p.prepMinutes} min
                       </td>
-                      <td className="px-4 py-3 font-mono-num text-xs">
+                      <td className="px-4 py-3 font-mono-num text-[14px]">
                         {p.trackStock ? (
                           <span>
-                            <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                            <strong className="text-[var(--text-primary)]">
                               {avail.availableStock}
                             </strong>{' '}
-                            <span className="text-[#475569] dark:text-[#94A3B8]">
+                            <span className="text-[var(--text-secondary)]">
                               (réservé : {avail.reservedQty})
                             </span>
                           </span>
                         ) : (
-                          <span className="text-[#475569] dark:text-[#94A3B8]">Illimité</span>
+                          <span className="text-[var(--text-secondary)]">Illimité</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -289,10 +289,10 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onToggleManualSoldOut(p.id)}
-                            className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold ${
+                            className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg border px-2.5 text-[14px] font-semibold ${
                               p.manualSoldOut
                                 ? 'border-[#2F9E44]/40 bg-[#2F9E44]/10 text-[#1F6F2E] dark:text-[#7DE090]'
-                                : 'border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]'
+                                : 'border-[var(--border-subtle)] bg-white text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]'
                             }`}
                           >
                             <Power className="h-3.5 w-3.5" aria-hidden="true" />
@@ -306,7 +306,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                                 setRestockQty('10');
                                 setRestockNote('Réapprovisionnement');
                               }}
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
                             >
                               <PackagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Stock</span>
@@ -316,7 +316,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setEditProduct({ ...p })}
-                              className="inline-flex min-h-[38px] items-center rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+                              className="inline-flex min-h-[38px] items-center rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
                             >
                               Modifier
                             </button>
@@ -331,14 +331,14 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
           </div>
         )
       ) : db.stockMovements.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-white p-10 text-center text-sm text-[#475569] dark:border-[#334155] dark:bg-[#111827] dark:text-[#94A3B8]">
+        <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-white p-10 text-center text-sm text-[var(--text-secondary)] bg-[var(--surface-card)] dark:text-[var(--text-secondary)]">
           Aucun mouvement de stock enregistré pour le moment.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-[#E2E8F0] bg-white pos-shadow-panel dark:border-[#334155] dark:bg-[#111827]">
+        <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-white shadow-card bg-[var(--surface-card)]">
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead>
-              <tr className="border-b border-[#E2E8F0] text-xs font-semibold text-[#475569] dark:border-[#334155] dark:text-[#94A3B8]">
+              <tr className="border-b border-[var(--border-subtle)] text-[14px] font-semibold text-[var(--text-secondary)] dark:text-[var(--text-secondary)]">
                 <th className="px-4 py-3">Heure</th>
                 <th className="px-4 py-3">Plat</th>
                 <th className="px-4 py-3">Type</th>
@@ -346,12 +346,12 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                 <th className="px-4 py-3">Note</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
+            <tbody className="divide-y divide-[var(--border-subtle)] dark:divide-[var(--border-subtle)]">
               {db.stockMovements.slice(0, 60).map((mv) => {
                 const name = db.products.find((p) => p.id === mv.productId)?.name || mv.productId;
                 return (
                   <tr key={mv.id}>
-                    <td className="px-4 py-2.5 font-mono-num text-xs text-[#475569] dark:text-[#94A3B8]">
+                    <td className="px-4 py-2.5 font-mono-num text-[14px] text-[var(--text-secondary)]">
                       {new Date(mv.createdAt).toLocaleString('fr-FR', {
                         day: '2-digit',
                         month: '2-digit',
@@ -359,10 +359,10 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                         minute: '2-digit',
                       })}
                     </td>
-                    <td className="px-4 py-2.5 font-medium text-[#0F172A] dark:text-[#F8FAFC]">
+                    <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
                       {name}
                     </td>
-                    <td className="px-4 py-2.5 text-xs text-[#475569] dark:text-[#94A3B8]">
+                    <td className="px-4 py-2.5 text-[14px] text-[var(--text-secondary)]">
                       {mv.type}
                     </td>
                     <td
@@ -374,7 +374,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                     >
                       {mv.quantityDelta >= 0 ? `+${mv.quantityDelta}` : mv.quantityDelta}
                     </td>
-                    <td className="px-4 py-2.5 text-xs text-[#475569] dark:text-[#94A3B8]">
+                    <td className="px-4 py-2.5 text-[14px] text-[var(--text-secondary)]">
                       {mv.note}
                     </td>
                   </tr>
@@ -400,16 +400,16 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.94 }}
               onSubmit={handleConfirmRestock}
-              className="w-full max-w-md space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl dark:border-[#334155] dark:bg-[#111827]"
+              className="w-full max-w-md space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-white p-6 shadow-2xl bg-[var(--surface-card)]"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                <h3 className="text-lg font-bold text-[var(--text-primary)]">
                   Réapprovisionner : {restockModal.name}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setRestockModal(null)}
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2 text-sm text-[#475569]"
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2 text-sm text-[var(--text-secondary)]"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                   <span>Fermer</span>
@@ -423,7 +423,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                   type="number"
                   value={restockQty}
                   onChange={(e) => setRestockQty(e.target.value)}
-                  className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-lg font-bold dark:border-[#334155] dark:bg-[#1E293B]"
+                  className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-lg font-bold dark:bg-[var(--surface-muted)]"
                 />
               </div>
               <div>
@@ -432,7 +432,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                   type="text"
                   value={restockNote}
                   onChange={(e) => setRestockNote(e.target.value)}
-                  className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-sm dark:bg-[var(--surface-muted)]"
                 />
               </div>
               <button
@@ -461,16 +461,16 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.94 }}
               onSubmit={handleSaveProduct}
-              className="max-h-[92vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl dark:border-[#334155] dark:bg-[#111827]"
+              className="max-h-[92vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-white p-6 shadow-2xl bg-[var(--surface-card)]"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
+                <h3 className="text-lg font-extrabold text-[var(--text-primary)]">
                   Fiche produit
                 </h3>
                 <button
                   type="button"
                   onClick={() => setEditProduct(null)}
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2 text-sm text-[#475569]"
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2 text-sm text-[var(--text-secondary)]"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                   <span>Fermer</span>
@@ -479,10 +479,10 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
 
               {/* Sélecteur photo studio + import */}
               <div>
-                <span className="mb-2 block text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                <span className="mb-2 block text-[14px] font-semibold text-[var(--text-primary)]">
                   Photo du plat (galerie studio ou import)
                 </span>
-                <div className="mb-2.5 h-36 w-full overflow-hidden rounded-xl border border-[#E2E8F0] dark:border-[#334155]">
+                <div className="mb-2.5 h-36 w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] ">
                   <FoodVisual product={editProduct} className="h-full w-full rounded-none" />
                 </div>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
@@ -520,7 +520,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={uploadingPhoto}
-                    className="flex h-12 flex-col items-center justify-center rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-[10px] font-semibold text-[#475569] hover:border-[#0F172A] dark:border-[#554A3C] dark:bg-[#1E293B] dark:text-[#94A3B8]"
+                    className="flex h-12 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[14px] font-semibold text-[var(--text-secondary)] hover:border-[var(--text-primary)] dark:border-[#554A3C] dark:bg-[var(--surface-muted)] dark:text-[var(--text-secondary)]"
                   >
                     <ImagePlus className="h-4 w-4" aria-hidden="true" />
                     <span>{uploadingPhoto ? '...' : 'Importer'}</span>
@@ -543,7 +543,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                   placeholder="Ex. Smash Burger Maison"
                   value={editProduct.name}
                   onChange={(e) => setEditProduct({ ...editProduct, name: e.target.value })}
-                  className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm dark:bg-[var(--surface-muted)]"
                 />
               </div>
               <div>
@@ -553,7 +553,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                   placeholder="Ingrédients ou détails..."
                   value={editProduct.description}
                   onChange={(e) => setEditProduct({ ...editProduct, description: e.target.value })}
-                  className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                  className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm dark:bg-[var(--surface-muted)]"
                 />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -567,7 +567,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                     onChange={(e) =>
                       setEditProduct({ ...editProduct, price: Number(e.target.value) })
                     }
-                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm font-bold dark:border-[#334155] dark:bg-[#1E293B]"
+                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 font-mono-num text-sm font-bold dark:bg-[var(--surface-muted)]"
                   />
                 </div>
                 <div>
@@ -579,7 +579,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                     onChange={(e) =>
                       setEditProduct({ ...editProduct, prepMinutes: Number(e.target.value) })
                     }
-                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono-num text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 font-mono-num text-sm dark:bg-[var(--surface-muted)]"
                   />
                 </div>
               </div>
@@ -590,7 +590,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                   <select
                     value={editProduct.categoryId}
                     onChange={(e) => setEditProduct({ ...editProduct, categoryId: e.target.value })}
-                    className="min-h-[46px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm dark:bg-[var(--surface-muted)]"
                   >
                     {db.categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -605,12 +605,12 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                     placeholder="Nouvelle catégorie (ex. Burgers, Boissons)"
                     value={newCategoryName}
                     onChange={(e) => setNewCategoryName(e.target.value)}
-                    className="min-h-[42px] flex-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs dark:border-[#334155] dark:bg-[#1E293B]"
+                    className="min-h-[42px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-[14px] dark:bg-[var(--surface-muted)]"
                   />
                   <button
                     type="button"
                     onClick={handleCreateCategoryInline}
-                    className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-semibold hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#1E293B]"
+                    className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-white px-3 text-[14px] font-semibold hover:bg-[var(--border-subtle)] dark:bg-[var(--surface-muted)]"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Créer</span>
@@ -619,7 +619,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
               </div>
 
               <div className="grid gap-2 text-sm sm:grid-cols-3">
-                <label className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] px-3 py-2.5 dark:border-[#334155]">
+                <label className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2.5 ">
                   <input
                     type="checkbox"
                     checked={editProduct.resellable}
@@ -629,7 +629,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                   />
                   <span>Revendable</span>
                 </label>
-                <label className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] px-3 py-2.5 dark:border-[#334155]">
+                <label className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2.5 ">
                   <input
                     type="checkbox"
                     checked={editProduct.trackStock}
@@ -639,7 +639,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                   />
                   <span>Suivi stock</span>
                 </label>
-                <label className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] px-3 py-2.5 dark:border-[#334155]">
+                <label className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2.5 ">
                   <input
                     type="checkbox"
                     checked={editProduct.active}

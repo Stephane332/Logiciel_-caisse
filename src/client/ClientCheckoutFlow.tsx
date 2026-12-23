@@ -23,6 +23,7 @@ import {
   validateBurkinaPhone,
 } from '../core/orders';
 import { buildOrangeMoneyUssd } from '../core/ussd';
+import { getServerNowIso } from '../services/clock';
 import type {
   AppDatabase,
   CustomerProfile,
@@ -72,7 +73,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
   const [pickupLocal, setPickupLocal] = useState<string>(() => {
     const mins =
       computeDisplayedPrepMinutes('a_emporter', cart, db.restaurant) ?? 15;
-    const d = new Date(getEarliestPickupIso(new Date().toISOString(), mins + 5));
+    const d = new Date(getEarliestPickupIso(getServerNowIso(), mins + 5));
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   });
   const [deliveryDesc, setDeliveryDesc] = useState('');
@@ -86,7 +87,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const serverNowIso = new Date().toISOString();
+  const serverNowIso = getServerNowIso();
   const prepMinutes = computeDisplayedPrepMinutes(orderType, cart, db.restaurant);
   const subtotal = computeSubtotal(cart);
   const deliveryFee = orderType === 'livraison' ? db.restaurant.deliveryFee : 0;
@@ -181,7 +182,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
       deviceId,
       name: nameInput.trim(),
       phone: phoneInput.trim(),
-      createdAt: customer?.createdAt || new Date().toISOString(),
+      createdAt: customer?.createdAt || getServerNowIso(),
     };
     onSaveCustomer(profile);
     setStep('payment');
@@ -197,7 +198,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
       deviceId,
       name: nameInput.trim() || 'Client',
       phone: phoneInput.trim() || '70 00 00 00',
-      createdAt: new Date().toISOString(),
+      createdAt: getServerNowIso(),
     };
     onSubmitOrder({
       type: orderType,
@@ -339,8 +340,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
           </div>
           <InlineAlert
             tone="warning"
-            title="Règle de retrait"
-            description={`Votre commande est réservée fermement jusqu’à votre heure + ${db.restaurant.firmReservationGraceMinutes} min. Sans retrait dans le délai (${db.restaurant.cancelDelayMinutes} min), elle pourra être annulée et revendue.`}
+            title={`Sans retrait dans les ${db.restaurant.cancelDelayMinutes} min qui suivent, votre commande sera annulée et vendue à quelqu’un d’autre.`}
           />
           <button
             type="button"
@@ -375,7 +375,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
             </span>
           </button>
           {gpsNotice && (
-            <p className="text-xs font-medium text-[#6B645C] dark:text-[#B8AFA5]">{gpsNotice}</p>
+            <p className="text-[14px] font-medium text-[#6B645C] dark:text-[#B8AFA5]">{gpsNotice}</p>
           )}
 
           <div>
@@ -391,7 +391,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
               className="w-full rounded-xl border border-[#E6DFD5] bg-[#FAF8F5] p-3.5 text-sm dark:border-[#3A3228] dark:bg-[#2D271F]"
             />
           </div>
-          <p className="text-xs text-[#6B645C] dark:text-[#B8AFA5]">
+          <p className="text-[14px] text-[#6B645C] dark:text-[#B8AFA5]">
             Confidentialité : votre position GPS et votre téléphone sont utilisés uniquement pour cette livraison.{' '}
             {onOpenPrivacy && (
               <button
@@ -478,7 +478,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
                 <button
                   type="button"
                   onClick={onSyncCartPrices}
-                  className="min-h-[38px] rounded-lg bg-[#1F1B16] px-3 text-xs font-bold text-white"
+                  className="min-h-[38px] rounded-lg bg-[#1F1B16] px-3 text-[14px] font-bold text-white"
                 >
                   Actualiser les prix
                 </button>
@@ -583,7 +583,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
                 <button
                   type="button"
                   onClick={copyUssd}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#E6DFD5] bg-white px-3 text-xs font-semibold dark:border-[#3A3228] dark:bg-[#231F19]"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#E6DFD5] bg-white px-3 text-[14px] font-semibold dark:border-[#3A3228] dark:bg-[#231F19]"
                 >
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{copiedCode ? 'Copié' : 'Copier'}</span>
@@ -596,7 +596,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
                 <Phone className="h-4 w-4" aria-hidden="true" />
                 <span>Composer le code Orange Money</span>
               </a>
-              <p className="flex items-start gap-2 text-xs text-[#6B645C] dark:text-[#B8AFA5]">
+              <p className="flex items-start gap-2 text-[14px] text-[#6B645C] dark:text-[#B8AFA5]">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F59F00]" aria-hidden="true" />
                 <span>
                   L’application ne demande jamais votre code secret. La caissière confirmera dès réception du SMS. En cas de non-retrait, aucun remboursement n’est effectué : le montant payé devient un avoir sur votre compte.

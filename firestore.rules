@@ -29,10 +29,8 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedEmail() && (
-        request.auth.token.email == 'stephanesawdogo@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerifiedEmail() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isRestaurantOwner(restaurantId) {
@@ -300,6 +298,17 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      // --- Métadonnées techniques : horloge serveur (C3) & verrou poste actif (H3) ---
+      match /meta/{metaId} {
+        allow get: if isValidId(restaurantId) && metaId in ['serverClock', 'activeWriter'];
+        allow list: if false;
+        allow create, update: if isVerifiedEmail() &&
+          isValidId(restaurantId) &&
+          metaId in ['serverClock', 'activeWriter'] &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow delete: if false;
+      }
 
       // --- Catégories ---
       match /categories/{categoryId} {

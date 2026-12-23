@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import type { User } from 'firebase/auth';
 import type { AppDatabase, Order } from './core/types';
 import {
+  hydrateDatabaseFromIdb,
   loadDatabaseWithIntegrityCheck,
   persistDatabase,
   subscribeDatabaseSync,
@@ -13,18 +14,26 @@ import {
   subscribeAuthState,
 } from './services/firebase';
 import {
+  acquireActiveWriterLock,
   fetchPublicRestaurantStorefront,
+  getOrCreatePosDeviceId,
   getRequestedRestaurantIdFromUrl,
   initCloudConnection,
   sendCloudHeartbeat,
+  subscribeActiveWriterLock,
   subscribeClientOrderStatus,
   subscribeCloudOrdersForPos,
   syncOrderStatusUpdateToCloud,
   syncRestaurantToCloud,
+  syncServerClockOffset,
+  type ActiveWriterLockState,
 } from './services/cloudSync';
-import { PosApp } from './pos/PosApp';
 import { ClientApp } from './client/ClientApp';
 import { ErrorBoundary } from './components/ErrorBoundary';
+
+const PosApp = lazy(() =>
+  import('./pos/PosApp').then((m) => ({ default: m.PosApp }))
+);
 
 type AppSurface = 'pos' | 'client';
 
@@ -59,8 +68,27 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [cloudMessage, setCloudMessage] = useState<string | null>(null);
+  const [writerLock, setWriterLock] = useState<ActiveWriterLockState | null>(null);
+  const posDeviceId = useRef(getOrCreatePosDeviceId()).current;
   const dbRef = useRef(db);
   dbRef.current = db;
+
+  // C4 — Hydratation asynchrone depuis IndexedDB (prioritaire si plus complet que localStorage)
+  useEffect(() => {
+    let cancelled = false;
+    void hydrateDatabaseFromIdb().then((idbDb) => {
+      if (cancelled || !idbDb) return;
+      if (
+        idbDb.orders.length > dbRef.current.orders.length ||
+        idbDb.products.length > dbRef.current.products.length
+      ) {
+        setDb(idbDb);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Synchronisation du mode surface si l'historique navigateur change
   useEffect(() => {
@@ -69,9 +97,13 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Test de connectivité Firestore au démarrage (ne bloque jamais l'app hors ligne)
+  // Test de connectivité Firestore + décalage horloge serveur (C3) au démarrage
   useEffect(() => {
-    void initCloudConnection();
+    void initCloudConnection().then((ok) => {
+      if (ok && dbRef.current.restaurant.restaurant_id) {
+        void syncServerClockOffset(dbRef.current.restaurant.restaurant_id);
+      }
+    });
     return subscribeAuthState((u) => {
       setCloudUser(u);
       setAuthReady(true);
@@ -230,15 +262,40 @@ export default function App() {
       });
     });
 
-    const hbTimer = window.setInterval(() => {
+    const unsubLock = subscribeActiveWriterLock(posRestaurantId, (lock) => {
+      setWriterLock(lock);
+    });
+
+    // H1 — Signal heartbeat toutes les 30 secondes + immédiat au retour d'arrière-plan
+    const beat = () => {
       void sendCloudHeartbeat(posRestaurantId);
-    }, 90_000);
+      void syncServerClockOffset(posRestaurantId);
+    };
+    beat();
+    const hbTimer = window.setInterval(beat, 30_000);
+    const onVisChange = () => {
+      beat();
+    };
+    document.addEventListener('visibilitychange', onVisChange);
 
     return () => {
       unsub();
+      unsubLock();
       window.clearInterval(hbTimer);
+      document.removeEventListener('visibilitychange', onVisChange);
     };
   }, [surface, authReady, cloudUser, posRestaurantId, handleDbChange]);
+
+  const isLockedByOtherDevice = Boolean(
+    writerLock &&
+      writerLock.deviceId &&
+      writerLock.deviceId !== posDeviceId &&
+      Date.now() - new Date(writerLock.lastHeartbeatIso).getTime() < 2 * 60_000
+  );
+
+  const handleTakeControl = useCallback(() => {
+    void acquireActiveWriterLock(posRestaurantId, posDeviceId, dbRef.current.restaurant.activeWriterDevice);
+  }, [posRestaurantId, posDeviceId]);
 
   const handleSyncNow = useCallback(async () => {
     if (!cloudUser?.emailVerified) {
@@ -336,29 +393,39 @@ export default function App() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
             >
-              <PosApp
-                db={db}
-                corruptedBoot={boot.corrupted}
-                cloudUserEmail={cloudUser?.email ?? null}
-                cloudSyncing={cloudSyncing}
-                cloudMessage={cloudMessage}
-                onClearCloudMessage={() => setCloudMessage(null)}
-                onSignInGoogle={handleSignInGoogle}
-                onSignOutGoogle={handleSignOutGoogle}
-                onSyncNow={handleSyncNow}
-                onSyncOrderStatus={handleSyncOrderStatus}
-                onDbChange={handleDbChange}
-                onSwitchToClient={() => {
-                  const rid = dbRef.current.restaurant.restaurant_id;
-                  const targetUrl = rid
-                    ? `/?view=client&r=${encodeURIComponent(rid)}`
-                    : '/?view=client';
-                  if (typeof window !== 'undefined') {
-                    window.history.pushState({}, '', targetUrl);
-                  }
-                  setSurface('client');
-                }}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex min-h-screen items-center justify-center bg-[var(--surface-canvas)] text-[14px] font-semibold text-[var(--text-secondary)]">
+                    Chargement de la caisse…
+                  </div>
+                }
+              >
+                <PosApp
+                  db={db}
+                  corruptedBoot={boot.corrupted}
+                  cloudUserEmail={cloudUser?.email ?? null}
+                  cloudSyncing={cloudSyncing}
+                  cloudMessage={cloudMessage}
+                  onClearCloudMessage={() => setCloudMessage(null)}
+                  onSignInGoogle={handleSignInGoogle}
+                  onSignOutGoogle={handleSignOutGoogle}
+                  onSyncNow={handleSyncNow}
+                  onSyncOrderStatus={handleSyncOrderStatus}
+                  otherDeviceLockedLabel={isLockedByOtherDevice ? writerLock?.label || 'TEL' : null}
+                  onTakeWriterControl={handleTakeControl}
+                  onDbChange={handleDbChange}
+                  onSwitchToClient={() => {
+                    const rid = dbRef.current.restaurant.restaurant_id;
+                    const targetUrl = rid
+                      ? `/?view=client&r=${encodeURIComponent(rid)}`
+                      : '/?view=client';
+                    if (typeof window !== 'undefined') {
+                      window.history.pushState({}, '', targetUrl);
+                    }
+                    setSurface('client');
+                  }}
+                />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>

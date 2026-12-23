@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* 5.6 — Jetons de design centralisés (source unique de vérité pour Caisse & Client) */
 :root {
   --brand: #E8590C;
   --brand-hover: #C94A08;
@@ -8,21 +9,26 @@
   --surface-canvas: #FAF8F5;
   --surface-card: #FFFFFF;
   --surface-muted: #F2EDE6;
-  --border-subtle: #E6DFD5;
+  --border-subtle: #E2D9CE;
   --text-primary: #1F1B16;
-  --text-secondary: #6B645C;
-  --status-success: #2F9E44;
-  --status-warning: #F59F00;
-  --status-danger: #E03131;
+  --text-secondary: #5C544B; /* Contraste >= 4.5:1 sur #FAF8F5 et #FFFFFF */
+  --status-success: #1F7A33;
+  --status-warning: #9A5B00;
+  --status-danger: #B91C1C;
+  --radius-card: 12px;
+  --space-grid: 4px;
 }
 
 .dark {
-  --surface-canvas: #17140F;
-  --surface-card: #231F19;
-  --surface-muted: #2D271F;
-  --border-subtle: #3A3228;
+  --surface-canvas: #16130F;
+  --surface-card: #211D17;
+  --surface-muted: #2C261E;
+  --border-subtle: #3D352B;
   --text-primary: #F5F1EB;
-  --text-secondary: #B8AFA5;
+  --text-secondary: #C4BBB0; /* Contraste >= 4.5:1 sur #16130F et #211D17 */
+  --status-success: #6EE787;
+  --status-warning: #FCD34D;
+  --status-danger: #FCA5A5;
 }
 
 @layer base {
@@ -30,6 +36,7 @@
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     background-color: var(--surface-canvas);
     color: var(--text-primary);
+    font-size: 16px;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -42,7 +49,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Reduced motion mode (configurable in settings + system preference) */
   .reduced-motion *,
   .reduced-motion *::before,
   .reduced-motion *::after {
@@ -61,7 +67,7 @@
   }
 }
 
-/* Custom subtle scrollbars */
+/* Scrollbars discrètes */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -70,11 +76,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--text-secondary) 30%, transparent);
+  background: color-mix(in srgb, var(--text-secondary) 32%, transparent);
   border-radius: 999px;
 }
 
-/* Thermal receipt print isolation */
+/* Impression ticket thermique isolée */
 @media print {
   body * {
     visibility: hidden;
@@ -92,14 +98,14 @@
   }
 }
 
-/* Subtle micro-animations */
+/* Micro-animations rapides (150-250 ms) */
 @keyframes popBounce {
   0% { transform: scale(1); }
-  45% { transform: scale(1.16); }
+  45% { transform: scale(1.06); }
   100% { transform: scale(1); }
 }
 .animate-pop-bounce {
-  animation: popBounce 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: popBounce 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes fadeInQuick {
@@ -111,56 +117,17 @@
 }
 
 @keyframes checkDraw {
-  0% { transform: scale(0.7); opacity: 0; }
+  0% { transform: scale(0.75); opacity: 0; }
   60% { transform: scale(1.08); opacity: 1; }
   100% { transform: scale(1); opacity: 1; }
 }
 .animate-check-draw {
-  animation: checkDraw 240ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes slowKenBurns {
-  0% { transform: scale(1); }
-  50% { transform: scale(1.06); }
-  100% { transform: scale(1); }
-}
-.animate-ken-burns {
-  animation: slowKenBurns 22s ease-in-out infinite;
+  animation: checkDraw 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .shadow-card {
-  box-shadow: 0 1px 2px rgba(31, 27, 22, 0.04), 0 8px 24px -16px rgba(31, 27, 22, 0.14);
+  box-shadow: 0 1px 2px rgba(31, 27, 22, 0.04), 0 6px 18px -14px rgba(31, 27, 22, 0.16);
 }
 .dark .shadow-card {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px -16px rgba(0, 0, 0, 0.55);
-}
-
-/* Identité visuelle dédiée au logiciel Caisse Pro (distincte de la vitrine client chaude) */
-.pos-grid-bg {
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
-  background-size: 32px 32px;
-}
-
-.pos-shadow-panel {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 12px 32px -18px rgba(15, 23, 42, 0.22);
-}
-
-.pos-workstation {
-  --surface-canvas: #F1F5F9;
-  --surface-card: #FFFFFF;
-  --surface-muted: #E2E8F0;
-  --border-subtle: #CBD5E1;
-  --text-primary: #0F172A;
-  --text-secondary: #475569;
-}
-
-.dark .pos-workstation {
-  --surface-canvas: #0B1120;
-  --surface-card: #111827;
-  --surface-muted: #1E293B;
-  --border-subtle: #334155;
-  --text-primary: #F8FAFC;
-  --text-secondary: #94A3B8;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 22px -14px rgba(0, 0, 0, 0.6);
 }

@@ -2,7 +2,7 @@
 // Sert le dossier dist/ en local sur 127.0.0.1 pour préserver les chemins absolus (/src/assets/...)
 // et la persistance localStorage entre les mises à jour.
 
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -25,6 +25,81 @@ const MIME_TYPES = {
 
 let server;
 let mainWindow;
+let saleInProgress = false;
+
+function getQueueFilePath() {
+  return path.join(app.getPath('userData'), 'whatsapp-summary-queue.json');
+}
+
+function readWhatsappQueue() {
+  try {
+    const p = getQueueFilePath();
+    if (!fs.existsSync(p)) return [];
+    return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch {
+    return [];
+  }
+}
+
+function writeWhatsappQueue(items) {
+  try {
+    fs.writeFileSync(getQueueFilePath(), JSON.stringify(items, null, 2), 'utf8');
+  } catch {
+    // ignore disk errors
+  }
+}
+
+function registerDesktopIpc() {
+  // H5 — Empêche l'installation d'une mise à jour pendant une vente en cours
+  ipcMain.on('innova:sale-in-progress', (_evt, active) => {
+    saleInProgress = Boolean(active);
+  });
+
+  // H2 — File d'attente locale des résumés WhatsApp quotidiens (un message par jour)
+  ipcMain.handle('innova:queue-whatsapp', async (_evt, payload) => {
+    if (!payload || !payload.dayKey || !payload.url) {
+      return { ok: false, reason: 'invalid_payload' };
+    }
+    const queue = readWhatsappQueue();
+    if (queue.some((item) => item.dayKey === payload.dayKey)) {
+      return { ok: true, status: 'already_queued' };
+    }
+    const entry = {
+      dayKey: String(payload.dayKey),
+      url: String(payload.url),
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    queue.push(entry);
+    writeWhatsappQueue(queue);
+    try {
+      await shell.openExternal(entry.url);
+      entry.status = 'sent';
+      entry.sentAt = new Date().toISOString();
+      writeWhatsappQueue(queue);
+      return { ok: true, status: 'sent' };
+    } catch {
+      entry.status = 'failed';
+      writeWhatsappQueue(queue);
+      return { ok: false, status: 'failed', reason: 'open_external_failed' };
+    }
+  });
+
+  // H5 — Vérification de mise à jour sans perte (utilise electron-updater si présent)
+  ipcMain.handle('innova:check-updates', async () => {
+    if (saleInProgress) {
+      return { ok: false, reason: 'sale_in_progress' };
+    }
+    try {
+      const { autoUpdater } = require('electron-updater');
+      autoUpdater.autoInstallOnAppQuit = false;
+      const result = await autoUpdater.checkForUpdates();
+      return { ok: true, updateInfo: result?.updateInfo?.version || null };
+    } catch {
+      return { ok: false, reason: 'updater_unavailable' };
+    }
+  });
+}
 
 function startStaticServer(distDir) {
   return new Promise((resolve, reject) => {
@@ -55,7 +130,6 @@ function startStaticServer(distDir) {
           sendFile(targetPath);
           return;
         }
-        // Fallback SPA vers index.html
         sendFile(path.join(resolvedRoot, 'index.html'));
       });
     });
@@ -132,7 +206,6 @@ async function createWindow() {
     },
   });
 
-  // Ouvrir les liens externes (WhatsApp, Google Maps, Orange Money) dans le navigateur système
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('tel:')) {
       shell.openExternal(url);
@@ -145,6 +218,7 @@ async function createWindow() {
 }
 
 app.whenReady().then(() => {
+  registerDesktopIpc();
   createWindow().catch((err) => {
     console.error('Erreur au démarrage desktop Innova Group :', err);
     app.quit();

@@ -62,8 +62,8 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">Dépenses</h2>
-        <p className="text-sm text-[#475569] dark:text-[#94A3B8]">
+        <h2 className="text-2xl font-bold text-[var(--text-primary)]">Dépenses</h2>
+        <p className="text-sm text-[var(--text-secondary)]">
           Déduites automatiquement du solde du jour (espèces et Orange Money suivis séparément).
         </p>
       </div>
@@ -79,9 +79,9 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
       <div className="grid gap-5 lg:grid-cols-12">
         <form
           onSubmit={handleSubmit}
-          className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 lg:col-span-5 dark:border-[#334155] dark:bg-[#111827]"
+          className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-white p-5 lg:col-span-5 bg-[var(--surface-card)]"
         >
-          <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+          <h3 className="text-lg font-bold text-[var(--text-primary)]">
             Nouvelle sortie d’argent
           </h3>
           {error && <InlineAlert tone="danger" title={error} />}
@@ -100,7 +100,7 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="Ex. 5000"
-              className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-base font-bold dark:border-[#334155] dark:bg-[#1E293B]"
+              className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-base font-bold dark:bg-[var(--surface-muted)]"
             />
           </div>
 
@@ -115,7 +115,7 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="Ex. Huile de friture, gaz, glace"
-              className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+              className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-sm dark:bg-[var(--surface-muted)]"
             />
           </div>
 
@@ -129,7 +129,7 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
                 disabled={dayClosed}
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
-                className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm dark:bg-[var(--surface-muted)]"
               >
                 {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
                   <option key={k} value={k}>
@@ -147,7 +147,7 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
                 disabled={dayClosed}
                 value={source}
                 onChange={(e) => setSource(e.target.value as ExpenseSource)}
-                className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm dark:bg-[var(--surface-muted)]"
               >
                 <option value="caisse">Caisse (espèces)</option>
                 <option value="orange_money">Orange Money</option>
@@ -166,39 +166,39 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
           </button>
         </form>
 
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 lg:col-span-7 dark:border-[#334155] dark:bg-[#111827]">
-          <div className="flex items-baseline justify-between gap-4 border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
-            <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 lg:col-span-7 bg-[var(--surface-card)]">
+          <div className="flex items-baseline justify-between gap-4 border-b border-[var(--border-subtle)] pb-3 ">
+            <h3 className="text-lg font-bold text-[var(--text-primary)]">
               Dépenses du jour
             </h3>
-            <span className="font-mono-num text-xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
+            <span className="font-mono-num text-xl font-extrabold text-[var(--text-primary)]">
               {formatFcfa(totalToday)}
             </span>
           </div>
 
           {todayExpenses.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
-              <Wallet className="h-7 w-7 text-[#475569] dark:text-[#94A3B8]" aria-hidden="true" />
-              <p className="mt-2 text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+              <Wallet className="h-7 w-7 text-[var(--text-secondary)]" aria-hidden="true" />
+              <p className="mt-2 text-sm font-semibold text-[var(--text-primary)]">
                 Aucune dépense enregistrée aujourd’hui
               </p>
-              <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+              <p className="text-[14px] text-[var(--text-secondary)]">
                 Utilisez le formulaire pour noter toute sortie de caisse.
               </p>
             </div>
           ) : (
-            <div className="mt-3 divide-y divide-[#E2E8F0] dark:divide-[#334155]">
+            <div className="mt-3 divide-y divide-[var(--border-subtle)] dark:divide-[var(--border-subtle)]">
               {todayExpenses.map((exp) => (
                 <div key={exp.id} className="flex items-center justify-between gap-4 py-3 text-sm">
                   <div>
-                    <p className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{exp.label}</p>
-                    <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                    <p className="font-semibold text-[var(--text-primary)]">{exp.label}</p>
+                    <p className="text-[14px] text-[var(--text-secondary)]">
                       {CATEGORY_LABELS[exp.category]} ·{' '}
                       {exp.source === 'caisse' ? 'Caisse (espèces)' : 'Orange Money'} ·{' '}
                       {exp.userName}
                     </p>
                   </div>
-                  <span className="font-mono-num font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  <span className="font-mono-num font-bold text-[var(--text-primary)]">
                     {formatFcfa(exp.amount)}
                   </span>
                 </div>

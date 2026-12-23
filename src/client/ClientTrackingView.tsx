@@ -1,12 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Bell,
-  Clock,
-  Phone,
-  RotateCcw,
-  ShoppingBag,
-  Trash2,
-} from 'lucide-react';
+import { Bell, Clock, Phone, RotateCcw, ShoppingBag, Trash2 } from 'lucide-react';
 import { formatFcfa } from '../core/money';
 import {
   computeCustomerCreditBalance,
@@ -14,16 +7,21 @@ import {
   orderStatusLabel,
   orderTypeLabel,
 } from '../core/orders';
+import { getServerNowIso } from '../services/clock';
 import type { AppDatabase, CustomerProfile, Order } from '../core/types';
-import { InlineAlert, StatusLabel } from '../components/StatusLabel';
+import { InlineAlert } from '../components/StatusLabel';
+import { Button, EmptyState, StatusPill } from '../components/ui';
 
 interface ClientTrackingViewProps {
   db: AppDatabase;
   deviceId: string;
   customer: CustomerProfile | null;
-  section: 'tracking' | 'history' | 'notifications';
+  section: 'tracking' | 'history';
   activeOrderId?: string;
+  unreadNotifs?: number;
+  onMarkAlertsRead?: () => void;
   onSelectOrder: (orderId: string) => void;
+  onBackToMenu?: () => void;
   onReportLate: (orderId: string) => void;
   onReorder: (order: Order) => void;
   onDeleteMyData: () => void;
@@ -36,7 +34,10 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
   customer,
   section,
   activeOrderId,
+  unreadNotifs = 0,
+  onMarkAlertsRead,
   onSelectOrder,
+  onBackToMenu,
   onReportLate,
   onReorder,
   onDeleteMyData,
@@ -53,90 +54,108 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
     [db.notifications, deviceId]
   );
   const creditBalance = computeCustomerCreditBalance(db.credits, deviceId);
+  const waitingTakeaway = myOrders.find(
+    (o) =>
+      o.type === 'a_emporter' &&
+      (o.status === 'prete' || o.status === 'acceptee' || o.status === 'en_attente')
+  );
 
-  const currentOrder =
-    myOrders.find((o) => o.id === activeOrderId) || myOrders[0] || null;
-  const nowIso = new Date().toISOString();
-
-  if (section === 'notifications') {
-    return (
-      <div className="mx-auto max-w-2xl space-y-4 pb-24">
-        <h2 className="text-2xl font-bold text-[#1F1B16] dark:text-[#F5F1EB]">Notifications</h2>
-        {myNotifs.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#E6DFD5] bg-white p-10 text-center dark:border-[#3A3228] dark:bg-[#231F19]">
-            <Bell className="h-7 w-7 text-[#6B645C]" aria-hidden="true" />
-            <p className="mt-2 text-sm font-semibold">Aucune notification pour le moment</p>
-            <p className="text-xs text-[#6B645C] dark:text-[#B8AFA5]">
-              Vous serez prévenu dès la confirmation, la préparation ou la mise à disposition de votre commande.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {myNotifs.map((n) => (
-              <div
-                key={n.id}
-                className="rounded-2xl border border-[#E6DFD5] bg-white p-4 dark:border-[#3A3228] dark:bg-[#231F19]"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-bold text-[#1F1B16] dark:text-[#F5F1EB]">{n.title}</p>
-                  <span className="font-mono-num text-xs text-[#6B645C] dark:text-[#B8AFA5]">
-                    {new Date(n.createdAt).toLocaleTimeString('fr-FR', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </div>
-                <p className="mt-1 text-sm text-[#6B645C] dark:text-[#B8AFA5]">{n.body}</p>
-                {n.smsFallback && (
-                  <p className="mt-1.5 text-xs font-semibold text-[#9A6300] dark:text-[#FFD170]">
-                    Rappel critique doublé d’un SMS
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
+  const currentOrder = myOrders.find((o) => o.id === activeOrderId) || myOrders[0] || null;
+  const nowIso = getServerNowIso();
+  const brand = db.restaurant.primaryColor || 'var(--brand)';
 
   if (section === 'history') {
     return (
       <div className="mx-auto max-w-2xl space-y-5 pb-24">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-2xl font-bold text-[#1F1B16] dark:text-[#F5F1EB]">Mes commandes</h2>
+          <h2 className="text-[18px] font-extrabold text-[var(--text-primary)]">Mes commandes</h2>
           {creditBalance > 0 && (
-            <span className="rounded-xl border border-[#2F9E44]/40 bg-[#2F9E44]/10 px-3 py-1.5 font-mono-num text-xs font-bold text-[#1F6F2E] dark:text-[#7DE090]">
-              Avoir disponible : {formatFcfa(creditBalance)}
-            </span>
+            <StatusPill tone="success" label={`Avoir disponible : ${formatFcfa(creditBalance)}`} />
           )}
         </div>
 
-        {myOrders.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#E6DFD5] bg-white p-10 text-center dark:border-[#3A3228] dark:bg-[#231F19]">
-            <ShoppingBag className="h-7 w-7 text-[#6B645C]" aria-hidden="true" />
-            <p className="mt-2 text-sm font-semibold">Aucune commande passée</p>
-            <p className="text-xs text-[#6B645C] dark:text-[#B8AFA5]">
-              Votre historique est lié à cet appareil pour protéger votre confidentialité.
-            </p>
+        {/* Notifications compactes (repliées depuis la barre du bas à 3 entrées) */}
+        {myNotifs.length > 0 && (
+          <div className="space-y-2 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-2 text-[14px] font-bold text-[var(--text-primary)]">
+                <Bell className="h-4 w-4 text-[var(--brand)]" aria-hidden="true" />
+                <span>Messages du restaurant ({myNotifs.length})</span>
+              </p>
+              {unreadNotifs > 0 && onMarkAlertsRead && (
+                <button
+                  type="button"
+                  onClick={onMarkAlertsRead}
+                  className="text-[14px] font-semibold text-[var(--brand)] underline"
+                >
+                  Marquer lu
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {myNotifs.slice(0, 3).map((n) => (
+                <div
+                  key={n.id}
+                  className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2 text-[14px]"
+                >
+                  <p className="font-bold text-[var(--text-primary)]">{n.title}</p>
+                  <p className="text-[var(--text-secondary)]">{n.body}</p>
+                </div>
+              ))}
+            </div>
           </div>
+        )}
+
+        {waitingTakeaway && (
+          <button
+            type="button"
+            onClick={() => onSelectOrder(waitingTakeaway.id)}
+            className="flex w-full items-center justify-between gap-3 rounded-[12px] border border-[var(--brand)]/40 bg-[var(--brand)]/10 p-4 text-left"
+          >
+            <div>
+              <p className="text-[14px] font-bold text-[var(--brand)]">
+                Votre commande vous attend
+              </p>
+              <p className="font-mono-num text-[18px] font-extrabold text-[var(--text-primary)]">
+                {waitingTakeaway.ticketNumber}
+              </p>
+            </div>
+            <StatusPill tone="warning" label={orderStatusLabel(waitingTakeaway.status)} />
+          </button>
+        )}
+
+        {myOrders.length === 0 ? (
+          <EmptyState
+            title="Aucune commande passée"
+            description="Votre historique est conservé sur cet appareil."
+            action={
+              onBackToMenu ? (
+                <Button variant="primary" onClick={onBackToMenu}>
+                  Découvrir le menu
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           <div className="space-y-3">
             {myOrders.map((o) => (
               <div
                 key={o.id}
-                className="rounded-2xl border border-[#E6DFD5] bg-white p-4 dark:border-[#3A3228] dark:bg-[#231F19]"
+                className="rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 shadow-card"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="font-mono-num text-base font-bold text-[#1F1B16] dark:text-[#F5F1EB]">
+                    <p className="font-mono-num text-[18px] font-extrabold text-[var(--text-primary)]">
                       {o.ticketNumber}
                     </p>
-                    <p className="text-xs text-[#6B645C] dark:text-[#B8AFA5]">
-                      {orderTypeLabel(o.type)} · {formatFcfa(o.total)}
+                    <p className="text-[14px] text-[var(--text-secondary)]">
+                      {new Date(o.createdAt).toLocaleDateString('fr-FR')} · {orderTypeLabel(o.type)} ·{' '}
+                      <strong className="font-mono-num text-[var(--text-primary)]">
+                        {formatFcfa(o.total)}
+                      </strong>
                     </p>
                   </div>
-                  <StatusLabel
+                  <StatusPill
                     tone={
                       o.status === 'annulee'
                         ? 'danger'
@@ -147,24 +166,20 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
                     label={orderStatusLabel(o.status)}
                   />
                 </div>
-                <p className="mt-2 text-sm text-[#1F1B16] dark:text-[#F5F1EB]">
+                <p className="mt-2 text-[14px] text-[var(--text-primary)]">
                   {o.lines.map((l) => `${l.quantity}x ${l.productName}`).join(', ')}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onSelectOrder(o.id)}
-                    className="min-h-[42px] rounded-xl border border-[#E6DFD5] bg-[#FAF8F5] px-3.5 text-xs font-semibold dark:border-[#3A3228] dark:bg-[#2D271F]"
-                  >
+                  <Button variant="secondary" onClick={() => onSelectOrder(o.id)}>
                     Suivre
-                  </button>
+                  </Button>
                   <button
                     type="button"
                     onClick={() => onReorder(o)}
-                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold text-white"
-                    style={{ backgroundColor: db.restaurant.primaryColor || '#E8590C' }}
+                    className="inline-flex min-h-[48px] items-center gap-1.5 rounded-[12px] px-4 text-[14px] font-bold text-white"
+                    style={{ backgroundColor: brand }}
                   >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
                     <span>Recommander</span>
                   </button>
                 </div>
@@ -174,49 +189,40 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
         )}
 
         {customer && (
-          <div className="rounded-2xl border border-[#E6DFD5] bg-white p-4 dark:border-[#3A3228] dark:bg-[#231F19]">
-            <p className="text-xs text-[#6B645C] dark:text-[#B8AFA5]">
-              Données personnelles enregistrées sur cet appareil : <strong>{customer.name}</strong> ({customer.phone}). Utilisées uniquement pour vos commandes et livraisons.
+          <div className="rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4">
+            <p className="text-[14px] text-[var(--text-secondary)]">
+              Coordonnées enregistrées : <strong className="text-[var(--text-primary)]">{customer.name}</strong> ({customer.phone}).
             </p>
             {!confirmDelete ? (
               <div className="mt-3 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E03131]/35 px-3 text-xs font-semibold text-[#B42323] dark:text-[#FF9B9B]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <Button variant="danger" onClick={() => setConfirmDelete(true)}>
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
                   <span>Supprimer mes données</span>
-                </button>
+                </Button>
                 {onOpenPrivacy && (
                   <button
                     type="button"
                     onClick={onOpenPrivacy}
-                    className="text-xs font-semibold text-[#6B645C] underline hover:text-[#1F1B16] dark:text-[#B8AFA5] dark:hover:text-[#F5F1EB]"
+                    className="text-[14px] font-semibold text-[var(--text-secondary)] underline hover:text-[var(--text-primary)]"
                   >
-                    Politique de confidentialité
+                    Confidentialité
                   </button>
                 )}
               </div>
             ) : (
-              <div className="mt-3 flex gap-2">
-                <button
-                  type="button"
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  variant="danger"
                   onClick={() => {
                     onDeleteMyData();
                     setConfirmDelete(false);
                   }}
-                  className="min-h-[40px] rounded-xl bg-[#E03131] px-3 text-xs font-bold text-white"
                 >
                   Confirmer la suppression
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="min-h-[40px] rounded-xl border border-[#E6DFD5] px-3 text-xs font-semibold"
-                >
+                </Button>
+                <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
                   Annuler
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -225,155 +231,182 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
     );
   }
 
-  // Vue Suivi de commande
+  // Vue Suivi de commande (Section 5ter : écran le plus soigné)
   if (!currentOrder) {
     return (
       <div className="mx-auto max-w-2xl pb-24">
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#E6DFD5] bg-white p-12 text-center dark:border-[#3A3228] dark:bg-[#231F19]">
-          <Clock className="h-8 w-8 text-[#6B645C]" aria-hidden="true" />
-          <p className="mt-3 text-base font-bold text-[#1F1B16] dark:text-[#F5F1EB]">
-            Aucune commande à suivre
-          </p>
-          <p className="mt-1 text-sm text-[#6B645C] dark:text-[#B8AFA5]">
-            Choisissez vos plats dans le menu pour obtenir votre code de retrait.
-          </p>
-        </div>
+        <EmptyState
+          title="Aucune commande en cours"
+          description="Choisissez vos plats dans le menu pour obtenir votre code de retrait."
+          action={
+            onBackToMenu ? (
+              <Button variant="primary" size="lg" onClick={onBackToMenu}>
+                <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+                <span>Voir le menu</span>
+              </Button>
+            ) : undefined
+          }
+        />
       </div>
     );
   }
 
   const overdue = isPaymentPendingAlertOverdue(currentOrder, nowIso);
-  const steps: { id: Order['status']; label: string }[] = [
-    { id: 'en_attente_paiement', label: 'Paiement' },
-    { id: 'acceptee', label: 'Préparation' },
-    { id: 'prete', label: 'Prête' },
-    { id: 'remise', label: 'Remise' },
-  ];
-  const currentIdx =
-    currentOrder.status === 'en_attente'
-      ? 0
-      : steps.findIndex((s) => s.id === currentOrder.status);
+  // 5ter — Barre d'étapes horizontale : Reçue, Confirmée, En préparation, Prête
+  const steps = [
+    { key: 'recue', label: 'Reçue' },
+    { key: 'confirmee', label: 'Confirmée' },
+    { key: 'preparation', label: 'En préparation' },
+    { key: 'prete', label: 'Prête' },
+  ] as const;
+
+  let currentStepIdx = 0;
+  if (currentOrder.status === 'acceptee') currentStepIdx = 2;
+  else if (currentOrder.status === 'prete' || currentOrder.status === 'remise') currentStepIdx = 3;
+  else if (currentOrder.status === 'en_attente') currentStepIdx = 1;
+  else currentStepIdx = 0;
+
+  const etaLabel = currentOrder.pickupTimeIso
+    ? new Date(currentOrder.pickupTimeIso).toLocaleTimeString('fr-FR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
+
+  const statusSentence =
+    currentOrder.status === 'prete'
+      ? 'Votre commande est prête au comptoir.'
+      : currentOrder.status === 'remise'
+      ? 'Commande remise. Bon appétit !'
+      : currentOrder.status === 'acceptee'
+      ? etaLabel
+        ? `Votre commande est en préparation, prête vers ${etaLabel}.`
+        : 'Votre commande est en préparation.'
+      : currentOrder.status === 'en_attente_paiement'
+      ? 'Paiement en attente de confirmation.'
+      : 'Votre commande a été reçue par le restaurant.';
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 pb-24">
-      <div className="rounded-2xl border border-[#E6DFD5] bg-white p-6 text-center dark:border-[#3A3228] dark:bg-[#231F19]">
-        <p className="text-xs font-semibold text-[#6B645C] dark:text-[#B8AFA5]">
-          Votre code de retrait ({orderTypeLabel(currentOrder.type)})
+    <div className="mx-auto max-w-2xl space-y-5 pb-40">
+      {/* 1. Code de retrait 48px gras centré */}
+      <div className="rounded-[16px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 text-center shadow-card">
+        <p className="text-[14px] font-semibold text-[var(--text-secondary)]">
+          Montrez ce code au comptoir
         </p>
-        <p className="mt-2 font-mono-num text-4xl font-extrabold tracking-tight text-[#1F1B16] dark:text-[#F5F1EB]">
+        <p className="mt-2 font-mono-num text-[48px] font-extrabold leading-none tracking-tight text-[var(--text-primary)]">
           {currentOrder.ticketNumber}
         </p>
-        <div className="mt-3 flex justify-center">
-          <StatusLabel
-            tone={
-              currentOrder.status === 'annulee'
-                ? 'danger'
-                : currentOrder.status === 'prete' || currentOrder.status === 'remise'
-                ? 'success'
-                : 'warning'
-            }
-            label={orderStatusLabel(currentOrder.status)}
-          />
-        </div>
-        {currentOrder.pickupTimeIso && currentOrder.status !== 'annulee' && (
-          <p className="mt-2 text-sm text-[#6B645C] dark:text-[#B8AFA5]">
-            Retrait prévu :{' '}
-            <strong className="font-mono-num text-[#1F1B16] dark:text-[#F5F1EB]">
-              {new Date(currentOrder.pickupTimeIso).toLocaleTimeString('fr-FR', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </strong>
-          </p>
-        )}
 
-        {/* Barre d'avancement */}
+        {/* 2. Barre d'étapes horizontale (étape active en orange) */}
         {currentOrder.status !== 'annulee' && (
-          <div className="mt-6 grid grid-cols-4 gap-2">
-            {steps.map((s, idx) => {
-              const reached = currentIdx >= idx;
-              return (
-                <div key={s.id} className="space-y-1.5">
-                  <div
-                    className={`h-2 rounded-full ${
-                      reached ? 'bg-[#2F9E44]' : 'bg-[#F2EDE6] dark:bg-[#2D271F]'
-                    }`}
-                  />
-                  <p
-                    className={`text-xs font-semibold ${
-                      reached
-                        ? 'text-[#1F1B16] dark:text-[#F5F1EB]'
-                        : 'text-[#6B645C] dark:text-[#B8AFA5]'
-                    }`}
-                  >
-                    {s.label}
-                  </p>
-                </div>
-              );
-            })}
+          <div className="mt-7 space-y-3">
+            <div className="grid grid-cols-4 gap-2">
+              {steps.map((s, idx) => {
+                const done = idx < currentStepIdx;
+                const active = idx === currentStepIdx;
+                return (
+                  <div key={s.key} className="space-y-1.5">
+                    <div
+                      className="h-2.5 rounded-full transition-colors"
+                      style={{
+                        backgroundColor:
+                          active || done ? brand : 'var(--surface-muted)',
+                      }}
+                    />
+                    <p
+                      className={`text-[14px] font-semibold ${
+                        active || done
+                          ? 'text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {s.label}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-[14px] font-medium text-[var(--text-primary)]">
+              {statusSentence}
+            </p>
           </div>
         )}
       </div>
 
-      {currentOrder.soldToCounterCustomer && (
-        <InlineAlert
-          tone="danger"
-          title="Produit vendu à un client présent"
-          description="Le délai de retrait étant dépassé, votre article a été cédé au comptoir."
-        />
-      )}
-
-      {currentOrder.status === 'annulee' && !currentOrder.soldToCounterCustomer && (
-        <InlineAlert
-          tone="danger"
-          title="Commande annulée"
-          description={currentOrder.cancelReason || 'Contactez le restaurant pour plus de détails.'}
-        />
-      )}
-
+      {/* 3. Encadré ambre paiement en attente (> 5 min alerte) */}
       {currentOrder.status === 'en_attente_paiement' && (
         <InlineAlert
           tone={overdue ? 'danger' : 'warning'}
           title={
             overdue
-              ? 'Paiement en attente depuis plus de 5 minutes'
-              : 'En attente de confirmation Orange Money'
+              ? 'Le restaurant n’a pas encore répondu'
+              : 'Paiement en attente de confirmation'
           }
-          description="La préparation démarrera dès que la caissière aura confirmé votre paiement."
+          description={
+            overdue
+              ? 'Plus de 5 minutes se sont écoulées. Appelez le restaurant pour confirmer rapidement.'
+              : 'La préparation démarrera dès la validation de votre paiement Orange Money.'
+          }
         />
       )}
 
-      {/* Bouton Je suis en retard (+10 min, une seule fois) */}
-      {currentOrder.type === 'a_emporter' &&
-        currentOrder.status !== 'annulee' &&
-        currentOrder.status !== 'remise' && (
-          <button
-            type="button"
-            disabled={Boolean(currentOrder.lateReported)}
-            onClick={() => onReportLate(currentOrder.id)}
-            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border border-[#F59F00]/50 bg-[#F59F00]/12 px-4 text-sm font-bold text-[#6F4600] disabled:opacity-50 dark:text-[#FFD170]"
-          >
-            <Clock className="h-4 w-4" aria-hidden="true" />
-            <span>
-              {currentOrder.lateReported
-                ? 'Retard déjà signalé (+10 min)'
-                : 'Je suis en retard (+10 min)'}
-            </span>
-          </button>
-        )}
+      {/* 5. Annulée ou vendue au comptoir */}
+      {(currentOrder.status === 'annulee' || currentOrder.soldToCounterCustomer) && (
+        <div className="space-y-4 rounded-[12px] border border-[var(--status-danger)]/35 bg-[var(--status-danger)]/10 p-5 text-center">
+          <p className="text-[18px] font-extrabold text-[var(--status-danger)]">
+            Votre commande n’est plus disponible
+          </p>
+          <p className="text-[14px] text-[var(--text-primary)]">
+            {currentOrder.soldToCounterCustomer
+              ? 'Le délai de retrait étant dépassé, le plat a été vendu au comptoir.'
+              : currentOrder.cancelReason || 'Le délai de retrait a expiré.'}
+          </p>
+          {currentOrder.payments.reduce((s, p) => s + p.amount, 0) > 0 && (
+            <p className="text-[14px] font-bold text-[var(--status-success)]">
+              Votre paiement est gardé en avoir pour votre prochaine commande ({formatFcfa(currentOrder.payments.reduce((s, p) => s + p.amount, 0))}).
+            </p>
+          )}
+          {onBackToMenu && (
+            <Button variant="primary" onClick={onBackToMenu}>
+              Revenir au menu
+            </Button>
+          )}
+        </div>
+      )}
 
-      {/* Bouton Appeler le restaurant (mis en évidence si > 5 min) */}
-      <a
-        href={`tel:${db.restaurant.phone.replace(/\s+/g, '')}`}
-        className={`flex min-h-[56px] w-full items-center justify-center gap-2 rounded-xl px-4 text-base font-bold transition ${
-          overdue
-            ? 'bg-[#E03131] text-white'
-            : 'border border-[#E6DFD5] bg-white text-[#1F1B16] hover:bg-[#F2EDE6] dark:border-[#3A3228] dark:bg-[#231F19] dark:text-[#F5F1EB]'
-        }`}
-      >
-        <Phone className="h-5 w-5" aria-hidden="true" />
-        <span>Appeler le restaurant ({db.restaurant.phone})</span>
-      </a>
+      {/* 4. Deux boutons toujours visibles en bas */}
+      <div className="fixed bottom-[68px] left-0 right-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/95 px-4 py-3 backdrop-blur-sm">
+        <div className="mx-auto grid max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
+          {currentOrder.type === 'a_emporter' &&
+            currentOrder.status !== 'annulee' &&
+            currentOrder.status !== 'remise' && (
+              <button
+                type="button"
+                disabled={Boolean(currentOrder.lateReported)}
+                onClick={() => onReportLate(currentOrder.id)}
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-[14px] font-bold text-[var(--text-primary)] disabled:opacity-50"
+              >
+                <Clock className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {currentOrder.lateReported ? 'Déjà utilisé' : 'Je suis en retard (+10 min)'}
+                </span>
+              </button>
+            )}
+
+          <a
+            href={`tel:${(db.restaurant.phone || '').replace(/\s+/g, '')}`}
+            className={`flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[12px] px-4 text-[14px] font-bold transition ${
+              overdue
+                ? 'text-white shadow-sm'
+                : 'border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
+            }`}
+            style={overdue ? { backgroundColor: brand } : undefined}
+          >
+            <Phone className="h-4 w-4" aria-hidden="true" />
+            <span>Appeler le restaurant</span>
+          </a>
+        </div>
+      </div>
     </div>
   );
 };

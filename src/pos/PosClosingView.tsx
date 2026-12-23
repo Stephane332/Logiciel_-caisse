@@ -84,10 +84,10 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+          <h2 className="text-2xl font-bold text-[var(--text-primary)]">
             Clôture de la journée ({targetDayKey})
           </h2>
-          <p className="text-sm text-[#475569] dark:text-[#94A3B8]">
+          <p className="text-sm text-[var(--text-secondary)]">
             Comptage des espèces, écart de caisse, verrouillage et résumé WhatsApp.
           </p>
         </div>
@@ -116,9 +116,9 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
       {!activeSession ? (
         <form
           onSubmit={handleOpenDay}
-          className="max-w-md space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#111827]"
+          className="max-w-md space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-white p-6 bg-[var(--surface-card)]"
         >
-          <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+          <h3 className="text-lg font-bold text-[var(--text-primary)]">
             Ouvrir la journée
           </h3>
           <div>
@@ -132,7 +132,7 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
               step={500}
               value={openingFloatInput}
               onChange={(e) => setOpeningFloatInput(e.target.value)}
-              className="min-h-[52px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-xl font-bold dark:border-[#334155] dark:bg-[#1E293B]"
+              className="min-h-[52px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-xl font-bold dark:bg-[var(--surface-muted)]"
             />
           </div>
           <button
@@ -148,23 +148,23 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Détail comptable */}
           <div className="space-y-4 lg:col-span-7">
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#111827]">
-              <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+              <h3 className="text-lg font-bold text-[var(--text-primary)]">
                 Suivi espèces et Orange Money
               </h3>
-              <dl className="mt-4 divide-y divide-[#E2E8F0] text-sm dark:divide-[#334155]">
+              <dl className="mt-4 divide-y divide-[var(--border-subtle)] text-sm dark:divide-[var(--border-subtle)]">
                 <div className="flex justify-between py-2.5">
-                  <dt className="text-[#475569] dark:text-[#94A3B8]">Fond de caisse</dt>
+                  <dt className="text-[var(--text-secondary)]">Fond de caisse</dt>
                   <dd className="font-mono-num font-semibold">{formatFcfa(summary.openingFloat)}</dd>
                 </div>
                 <div className="flex justify-between py-2.5">
-                  <dt className="text-[#475569] dark:text-[#94A3B8]">Ventes espèces</dt>
+                  <dt className="text-[var(--text-secondary)]">Ventes espèces</dt>
                   <dd className="font-mono-num font-semibold text-[#1F6F2E] dark:text-[#7DE090]">
                     +{formatFcfa(summary.cashSales)}
                   </dd>
                 </div>
                 <div className="flex justify-between py-2.5">
-                  <dt className="text-[#475569] dark:text-[#94A3B8]">Dépenses espèces</dt>
+                  <dt className="text-[var(--text-secondary)]">Dépenses espèces</dt>
                   <dd className="font-mono-num font-semibold text-[#B42323] dark:text-[#FF9B9B]">
                     -{formatFcfa(summary.expensesCash)}
                   </dd>
@@ -174,27 +174,27 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                   <dd className="font-mono-num">{formatFcfa(summary.expectedCash)}</dd>
                 </div>
                 <div className="flex justify-between py-2.5">
-                  <dt className="text-[#475569] dark:text-[#94A3B8]">Ventes Orange Money (à part)</dt>
+                  <dt className="text-[var(--text-secondary)]">Ventes Orange Money (à part)</dt>
                   <dd className="font-mono-num font-semibold">{formatFcfa(summary.orangeMoneySales)}</dd>
                 </div>
                 <div className="flex justify-between py-2.5">
-                  <dt className="text-[#475569] dark:text-[#94A3B8]">Dépenses Orange Money</dt>
+                  <dt className="text-[var(--text-secondary)]">Dépenses Orange Money</dt>
                   <dd className="font-mono-num font-semibold">{formatFcfa(summary.expensesOrangeMoney)}</dd>
                 </div>
                 <div className="flex justify-between py-2.5">
-                  <dt className="text-[#475569] dark:text-[#94A3B8]">Frais de livraison (à part)</dt>
+                  <dt className="text-[var(--text-secondary)]">Frais de livraison (à part)</dt>
                   <dd className="font-mono-num font-semibold">{formatFcfa(summary.deliveryFeesTotal)}</dd>
                 </div>
                 <div className="flex justify-between py-2.5">
-                  <dt className="text-[#475569] dark:text-[#94A3B8]">Solde du jour (ventes − dépenses)</dt>
+                  <dt className="text-[var(--text-secondary)]">Solde du jour (ventes − dépenses)</dt>
                   <dd className="font-mono-num font-bold">{formatFcfa(summary.dayBalance)}</dd>
                 </div>
               </dl>
             </div>
 
             {activeSession.status === 'open' ? (
-              <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-4 dark:border-[#334155] dark:bg-[#111827]">
-                <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 space-y-4 bg-[var(--surface-card)]">
+                <h3 className="text-lg font-bold text-[var(--text-primary)]">
                   Comptage physique de la caisse
                 </h3>
                 <div>
@@ -208,10 +208,10 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                     step={50}
                     value={countedCashInput}
                     onChange={(e) => setCountedCashInput(e.target.value)}
-                    className="min-h-[52px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 font-mono-num text-xl font-bold dark:border-[#334155] dark:bg-[#1E293B]"
+                    className="min-h-[52px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 font-mono-num text-xl font-bold dark:bg-[var(--surface-muted)]"
                   />
                 </div>
-                <div className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 dark:border-[#334155] dark:bg-[#1E293B]">
+                <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-3 dark:bg-[var(--surface-muted)]">
                   <span className="text-sm font-medium">Écart constaté</span>
                   <span
                     className={`font-mono-num text-xl font-extrabold ${
@@ -235,7 +235,7 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                       placeholder="Ex. Erreur rendu monnaie, billet oublié"
                       value={gapReason}
                       onChange={(e) => setGapReason(e.target.value)}
-                      className="min-h-[48px] w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-sm dark:border-[#334155] dark:bg-[#1E293B]"
+                      className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-sm dark:bg-[var(--surface-muted)]"
                     />
                   </div>
                 )}
@@ -256,13 +256,13 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                   <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                   <span>Journée verrouillée</span>
                 </p>
-                <p className="mt-1 text-sm text-[#0F172A] dark:text-[#F8FAFC]">
+                <p className="mt-1 text-sm text-[var(--text-primary)]">
                   Espèces comptées : <strong className="font-mono-num">{formatFcfa(activeSession.countedCash ?? 0)}</strong> · Écart :{' '}
                   <strong className="font-mono-num">{formatFcfa(activeSession.cashGap ?? 0)}</strong>
                   {activeSession.gapReason ? ` (${activeSession.gapReason})` : ''}
                 </p>
-                <p className="mt-1 text-xs text-[#475569] dark:text-[#94A3B8]">
-                  Clôturée par {activeSession.closedBy}. Une sauvegarde automatique locale a été créée.
+                <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
+                  Clôturée par {activeSession.closedBy}. Une sauvegarde automatique locale et un export JSON ont été générés.
                 </p>
               </div>
             )}
@@ -270,18 +270,18 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
 
           {/* Résumé WhatsApp + Exports */}
           <div className="space-y-4 lg:col-span-5">
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#111827]">
-              <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+              <h3 className="text-lg font-bold text-[var(--text-primary)]">
                 Résumé WhatsApp
               </h3>
-              <p className="mt-1 text-xs text-[#475569] dark:text-[#94A3B8]">
+              <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
                 Un seul message par jour au propriétaire ({db.restaurant.whatsappOwnerNumber || 'non défini'}). Note : l’automatisation WhatsApp Web comporte un risque de restriction par WhatsApp ; le bouton manuel reste toujours disponible.
               </p>
               <div
                 id="printable-area"
-                className="mt-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 dark:border-[#334155] dark:bg-[#0B1120]"
+                className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3.5 "
               >
-                <pre className="whitespace-pre-wrap font-mono-num text-xs leading-relaxed text-[#0F172A] dark:text-[#F8FAFC]">
+                <pre className="whitespace-pre-wrap font-mono-num text-[14px] leading-relaxed text-[var(--text-primary)]">
                   {waSummary.text}
                 </pre>
               </div>
@@ -300,7 +300,7 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                   <button
                     type="button"
                     onClick={handleCopySummary}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-white text-[14px] font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{copied ? 'Copié' : 'Copier'}</span>
@@ -308,7 +308,7 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => exportDaySummaryCsv(summary, db.restaurant.name)}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-white text-[14px] font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Excel (CSV)</span>
@@ -317,7 +317,7 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold hover:bg-[#E2E8F0] dark:border-[#334155] dark:bg-[#111827]"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-white text-[14px] font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
                 >
                   <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Imprimer / PDF</span>
@@ -330,14 +330,14 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
 
       {confirmOpen && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#111827]">
-            <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-white p-6 bg-[var(--surface-card)]">
+            <h3 className="text-lg font-bold text-[var(--text-primary)]">
               Confirmer la fermeture de la journée
             </h3>
-            <p className="mt-2 text-sm text-[#475569] dark:text-[#94A3B8]">
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">
               Après confirmation, la journée du <strong className="font-mono-num">{targetDayKey}</strong> sera verrouillée. Aucune vente ni dépense ne pourra être modifiée.
             </p>
-            <div className="mt-4 space-y-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm dark:border-[#334155] dark:bg-[#1E293B]">
+            <div className="mt-4 space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3 text-sm dark:bg-[var(--surface-muted)]">
               <div className="flex justify-between">
                 <span>Attendu :</span>
                 <strong className="font-mono-num">{formatFcfa(summary.expectedCash)}</strong>
@@ -355,7 +355,7 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmOpen(false)}
-                className="min-h-[48px] rounded-xl border border-[#E2E8F0] bg-white text-sm font-semibold dark:border-[#334155] dark:bg-[#111827]"
+                className="min-h-[48px] rounded-xl border border-[var(--border-subtle)] bg-white text-sm font-semibold bg-[var(--surface-card)]"
               >
                 Annuler
               </button>
@@ -365,7 +365,8 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                   setConfirmOpen(false);
                   onCloseDay(targetDayKey, countedNum, summary.expectedCash, gapReason);
                 }}
-                className="min-h-[48px] rounded-xl bg-[#0F172A] text-sm font-bold text-white dark:bg-[#F8FAFC] dark:text-[#0F172A]"
+                className="min-h-[48px] rounded-xl text-[14px] font-bold text-white"
+                style={{ backgroundColor: db.restaurant.primaryColor || 'var(--brand)' }}
               >
                 Verrouiller la journée
               </button>

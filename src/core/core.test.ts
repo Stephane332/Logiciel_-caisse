@@ -7,7 +7,21 @@ import {
   computeSubtotal,
 } from './money';
 import { buildOrangeMoneyUssd } from './ussd';
-import { hashPin, hasPermission, verifyStaffPin } from './auth';
+import {
+  PIN_MAX_FAILED_ATTEMPTS,
+  createEmptyPinLockout,
+  hashPin,
+  hashPinSecure,
+  hasPermission,
+  isPbkdf2Hash,
+  verifyStaffPin,
+  verifyStaffPinSecure,
+} from './auth';
+import {
+  applyServerClockSample,
+  getServerNowIso,
+  resetClockOffsetForTest,
+} from '../services/clock';
 import {
   computeMovementStock,
   detectNegativeStockConflicts,
@@ -471,3 +485,123 @@ test('receipt: never presents ticket as certified electronic invoice', () => {
   assert.equal(txt.includes('Non certifie fiscalement'), true);
   assert.equal(txt.toLowerCase().includes('facture certifiée'), false);
 });
+
+test('C2: PBKDF2 salted PIN hashes differ for same PIN, migrate legacy, and lock after 5 failures', async () => {
+  const h1 = await hashPinSecure('1234');
+  const h2 = await hashPinSecure('1234');
+  assert.equal(isPbkdf2Hash(h1), true);
+  assert.equal(isPbkdf2Hash(h2), true);
+  assert.notEqual(h1, h2, 'Deux utilisateurs avec le même PIN doivent avoir deux hachages différents');
+
+  const legacyDb = buildSeedDatabase('2026-12-21T12:00:00.000Z');
+  const migrated = await verifyStaffPinSecure(
+    legacyDb.users,
+    '1234',
+    legacyDb.restaurant.restaurant_id,
+    createEmptyPinLockout(),
+    1_000_000
+  );
+  assert.equal(migrated.ok, true);
+  if (migrated.ok) {
+    assert.ok(migrated.migratedPinHash && isPbkdf2Hash(migrated.migratedPinHash));
+  }
+
+  let lockout = createEmptyPinLockout();
+  let lastResult;
+  for (let i = 0; i < PIN_MAX_FAILED_ATTEMPTS; i++) {
+    lastResult = await verifyStaffPinSecure(
+      legacyDb.users,
+      '9876',
+      legacyDb.restaurant.restaurant_id,
+      lockout,
+      2_000_000
+    );
+    lockout = lastResult.nextLockout;
+  }
+  assert.equal(lastResult?.ok, false);
+  if (lastResult && !lastResult.ok) {
+    assert.equal(lastResult.reason, 'locked_out');
+    assert.ok((lastResult.remainingMs ?? 0) > 4 * 60_000);
+  }
+  // Même le bon PIN est refusé pendant le blocage
+  const blockedValid = await verifyStaffPinSecure(
+    legacyDb.users,
+    '1234',
+    legacyDb.restaurant.restaurant_id,
+    lockout,
+    2_060_000
+  );
+  assert.equal(blockedValid.ok, false);
+  if (!blockedValid.ok) assert.equal(blockedValid.reason, 'locked_out');
+});
+
+test('C3: server clock offset corrects a phone set 30 minutes ahead', () => {
+  resetClockOffsetForTest();
+  const realServerMs = new Date('2026-12-22T12:00:00.000Z').getTime();
+  const skewedPhoneMs = new Date('2026-12-22T12:30:00.000Z').getTime();
+  applyServerClockSample(realServerMs, skewedPhoneMs);
+  assert.equal(getServerNowIso(skewedPhoneMs), '2026-12-22T12:00:00.000Z');
+  assert.equal(
+    isPickupTimeValid('2026-12-22T12:10:00.000Z', getServerNowIso(skewedPhoneMs), 15),
+    false
+  );
+  assert.equal(
+    isPickupTimeValid('2026-12-22T12:20:00.000Z', getServerNowIso(skewedPhoneMs), 15),
+    true
+  );
+  resetClockOffsetForTest();
+});
+
+test('C4/H6: 5000 simulated sales aggregate cleanly in well under 5 seconds', () => {
+  const start = performance.now();
+  const dayKey = '2026-12-22';
+  const orders: Order[] = [];
+  for (let i = 1; i <= 5000; i++) {
+    orders.push({
+      id: `perf-${i}`,
+      restaurant_id: 'rest-perf',
+      ticketNumber: formatTicketNumber('PC', i),
+      source: 'PC',
+      type: 'sur_place',
+      status: 'remise',
+      lines: [
+        {
+          id: `pl-${i}`,
+          productId: 'prod-1',
+          productName: 'Burger',
+          unitPrice: 2000,
+          quantity: 1,
+          prepMinutes: 10,
+          resellable: true,
+        },
+      ],
+      subtotal: 2000,
+      deliveryFee: 0,
+      creditApplied: 0,
+      total: 2000,
+      payments: [
+        {
+          id: `pp-${i}`,
+          restaurant_id: 'rest-perf',
+          orderId: `perf-${i}`,
+          method: 'especes',
+          amount: 2000,
+          confirmed: true,
+          createdAt: `${dayKey}T12:00:00.000Z`,
+        },
+      ],
+      dayKey,
+      requiresPrepayment: false,
+      requiredAmount: 0,
+      createdAt: `${dayKey}T12:00:00.000Z`,
+      updatedAt: `${dayKey}T12:00:00.000Z`,
+      syncStatus: 'synced',
+    });
+  }
+  const summary = computeDaySummary(dayKey, orders, []);
+  const elapsedMs = performance.now() - start;
+  assert.equal(summary.salesCount, 5000);
+  assert.equal(summary.cashSales, 10_000_000);
+  assert.ok(elapsedMs < 5000, `Aggregation took ${elapsedMs}ms`);
+});
+

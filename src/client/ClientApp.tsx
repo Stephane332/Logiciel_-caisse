@@ -28,6 +28,7 @@ import {
   loadClientCart,
   loadClientProfile,
   recordClientOrder,
+  reportClientRunningLate,
   saveClientCart,
   saveClientProfile,
 } from '../services/store';
@@ -60,6 +61,12 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
 
   const brand = db.restaurant.primaryColor || 'var(--brand)';
   const restaurantName = db.restaurant.name?.trim() || 'Innova Group';
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     saveClientCart(cart);
@@ -67,7 +74,7 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
 
   const restaurantResponding = isRestaurantResponding(
     db.restaurant.heartbeatAt,
-    new Date().toISOString()
+    new Date(nowTick).toISOString()
   );
   const canOrder = db.restaurant.isOpen && restaurantResponding && isOnline;
 
@@ -75,6 +82,15 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
     () => db.categories.filter((c) => c.active).sort((a, b) => a.sortOrder - b.sortOrder),
     [db.categories]
   );
+
+  useEffect(() => {
+    if (
+      selectedCategory !== 'all' &&
+      !activeCategories.some((c) => c.id === selectedCategory)
+    ) {
+      setSelectedCategory('all');
+    }
+  }, [activeCategories, selectedCategory]);
 
   const visibleProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -118,6 +134,7 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
     if (!avail.isAvailable) return;
     const existing = cart.find((l) => l.productId === product.id);
     if (existing) {
+      if (product.trackStock && existing.quantity >= avail.availableStock) return;
       setCart(
         cart.map((l) => (l.productId === product.id ? { ...l, quantity: l.quantity + 1 } : l))
       );
@@ -138,10 +155,24 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
   };
 
   const changeQty = (productId: string, delta: number) => {
+    if (delta > 0) {
+      const prod = db.products.find((p) => p.id === productId);
+      const existing = cart.find((l) => l.productId === productId);
+      if (prod?.trackStock && existing) {
+        const avail = getProductAvailability(prod, db.stockMovements, db.orders);
+        if (existing.quantity + delta > avail.availableStock) return;
+      }
+    }
     setCart((prev) =>
       prev
         .map((l) => (l.productId === productId ? { ...l, quantity: l.quantity + delta } : l))
         .filter((l) => l.quantity > 0)
+    );
+  };
+
+  const updateLineNote = (productId: string, note: string) => {
+    setCart((prev) =>
+      prev.map((l) => (l.productId === productId ? { ...l, note } : l))
     );
   };
 
@@ -157,21 +188,27 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
   const handleReorder = (order: Order) => {
     const fresh: OrderLineSnapshot[] = [];
     for (const line of order.lines) {
-      const prod = db.products.find((p) => p.id === line.productId && p.active);
-      if (prod) {
-        fresh.push({
-          id: generateUuid(),
-          productId: prod.id,
-          productName: prod.name,
-          unitPrice: prod.price,
-          quantity: line.quantity,
-          prepMinutes: prod.prepMinutes,
-          resellable: prod.resellable,
-        });
-      }
+      const prod = db.products.find((p) => p.id === line.productId && p.active && !p.deleted);
+      if (!prod) continue;
+      const avail = getProductAvailability(prod, db.stockMovements, db.orders);
+      if (!avail.isAvailable) continue;
+      const maxQty = prod.trackStock
+        ? Math.min(line.quantity, Math.max(0, avail.availableStock))
+        : line.quantity;
+      if (maxQty <= 0) continue;
+      fresh.push({
+        id: generateUuid(),
+        productId: prod.id,
+        productName: prod.name,
+        unitPrice: prod.price,
+        quantity: maxQty,
+        prepMinutes: prod.prepMinutes,
+        resellable: prod.resellable,
+        ...(line.note ? { note: line.note } : {}),
+      });
     }
     setCart(fresh);
-    setTab('checkout');
+    setTab(fresh.length > 0 ? 'checkout' : 'menu');
   };
 
   return (
@@ -220,7 +257,7 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-4 pb-28 sm:px-6">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-4 pb-28 sm:px-6">
         <AnimatePresence mode="wait">
           {tab === 'menu' && (
             <motion.div
@@ -229,7 +266,7 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.16 }}
-              className="space-y-4"
+              className="flex flex-1 flex-col gap-4"
             >
               {!isOnline && (
                 <InlineAlert
@@ -248,7 +285,8 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
               )}
 
               {/* Catégories collantes en haut au défilement + recherche discrète */}
-              <div className="sticky top-[74px] z-20 -mx-4 space-y-2.5 bg-[var(--surface-canvas)]/95 px-4 py-2 backdrop-blur-sm sm:-mx-6 sm:px-6">
+              {(activeCategories.length > 0 || hasAnyProducts) && (
+              <div className="sticky top-[73px] z-20 -mx-4 space-y-2.5 bg-[var(--surface-canvas)]/95 px-4 py-2 backdrop-blur-sm sm:-mx-6 sm:px-6">
                 {activeCategories.length > 0 && (
                   <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
                     {[{ id: 'all', name: 'Tout' }, ...activeCategories].map((cat) => {
@@ -289,6 +327,7 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
                   </div>
                 )}
               </div>
+              )}
 
               {!hasAnyProducts ? (
                 <EmptyState
@@ -322,7 +361,7 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
                     return (
                       <article
                         key={p.id}
-                        className={`flex flex-col rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 shadow-card ${
+                        className={`flex flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 shadow-card ${
                           greyed ? 'opacity-65' : ''
                         }`}
                       >
@@ -397,24 +436,27 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
                 </div>
               )}
 
-              <footer className="mt-6 flex items-center justify-center gap-5 border-t border-[var(--border-subtle)] pt-4 text-[14px] text-[var(--text-secondary)]">
+              <footer className="mt-auto flex flex-wrap items-center justify-center gap-3 pt-8 pb-2 text-[14px] text-[var(--text-secondary)]">
                 <button
                   type="button"
                   onClick={() => {
                     setLegalTab('privacy');
                     setLegalOpen(true);
                   }}
-                  className="underline hover:text-[var(--text-primary)]"
+                  className="min-h-[40px] rounded-lg px-2 font-medium hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]"
                 >
                   Confidentialité
                 </button>
+                <span aria-hidden="true" className="opacity-50">
+                  ·
+                </span>
                 <button
                   type="button"
                   onClick={() => {
                     setLegalTab('terms');
                     setLegalOpen(true);
                   }}
-                  className="underline hover:text-[var(--text-primary)]"
+                  className="min-h-[40px] rounded-lg px-2 font-medium hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]"
                 >
                   Mentions légales
                 </button>
@@ -451,6 +493,8 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
                   cart={cart}
                   customer={customer}
                   deviceId={deviceId}
+                  onChangeQty={changeQty}
+                  onUpdateLineNote={updateLineNote}
                   onSyncCartPrices={handleSyncPrices}
                   onSaveCustomer={(profile) => {
                     setCustomer(profile);
@@ -525,37 +569,22 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
                 }}
                 onBackToMenu={() => setTab('menu')}
                 onReportLate={(id) => {
-                  const target = db.orders.find((o) => o.id === id);
-                  if (!target || target.lateReported || !target.pickupTimeIso) return;
-                  const nextIso = new Date(
-                    new Date(target.pickupTimeIso).getTime() + 10 * 60_000
-                  ).toISOString();
+                  let updatedPickupIso: string | undefined;
                   onDbChange((prev) => {
-                    const order = prev.orders.find((o) => o.id === id);
-                    if (!order || order.lateReported || !order.pickupTimeIso) return prev;
-                    return {
-                      ...prev,
-                      orders: prev.orders.map((o) =>
-                        o.id === id ? { ...o, lateReported: true, pickupTimeIso: nextIso } : o
-                      ),
-                      notifications: [
-                        {
-                          id: generateUuid(),
-                          restaurant_id: prev.restaurant.restaurant_id,
-                          target: 'caisse',
-                          orderId: id,
-                          title: `Retard signalé · ${order.ticketNumber}`,
-                          body: `${order.customerName || 'Client'} ajoute 10 minutes à son heure de retrait.`,
-                          severity: 'warning',
-                          read: false,
-                          createdAt: new Date().toISOString(),
-                        },
-                        ...prev.notifications,
-                      ],
-                    };
+                    const next = reportClientRunningLate(prev, id);
+                    const updated = next.orders.find((o) => o.id === id);
+                    if (updated && updated.lateReported && updated.pickupTimeIso) {
+                      const before = prev.orders.find((o) => o.id === id);
+                      if (!before?.lateReported) {
+                        updatedPickupIso = updated.pickupTimeIso;
+                      }
+                    }
+                    return next;
                   });
-                  if (isOnline) {
-                    void reportLateToCloud(db.restaurant.restaurant_id, id, nextIso).catch(() => {});
+                  if (updatedPickupIso && isOnline) {
+                    void reportLateToCloud(db.restaurant.restaurant_id, id, updatedPickupIso).catch(
+                      () => {}
+                    );
                   }
                 }}
                 onReorder={handleReorder}

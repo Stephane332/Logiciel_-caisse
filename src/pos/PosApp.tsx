@@ -43,17 +43,21 @@ import {
   closeDailySession,
   confirmOrangeMoneyPayment,
   createBackupSnapshot,
+  deleteProduct,
   loadPosDraft,
   openDailySession,
   recordPosSale,
   replayOutboxQueue,
+  reopenDailySession,
   resetToEmptyDatabase,
   savePosDraft,
+  sellOrderToCounterCustomer,
   updateClientOrderStatus,
   updateRestaurantConfig,
   upsertCategory,
   upsertProduct,
 } from '../services/store';
+import { deactivateCloudMenuItem } from '../services/cloudSync';
 import { triggerJsonBackupDownload } from '../services/indexedDbStore';
 import { playIncomingOrderAlert, playSaleSuccessSound } from '../services/sound';
 import { PosLoginScreen } from './PosLoginScreen';
@@ -221,10 +225,11 @@ export const PosApp: React.FC<PosAppProps> = ({
     };
   }, [currentUser]);
 
-  // Heartbeat local toutes les 30s quand la caisse est en ligne
+  // Heartbeat local toutes les 30s quand la caisse est réellement en ligne
   useEffect(() => {
     if (isOfflineSim) return;
     const timer = window.setInterval(() => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       onDbChange((prev) => ({
         ...prev,
         restaurant: { ...prev.restaurant, heartbeatAt: new Date().toISOString() },
@@ -322,7 +327,7 @@ export const PosApp: React.FC<PosAppProps> = ({
     return (
       <PosOnboardingWizard
         restaurant={db.restaurant}
-        productCount={db.products.length}
+        productCount={db.products.filter((p) => !p.deleted).length}
         users={db.users}
         isInitialSetup={needsInitialOnboarding}
         onFinish={handleCompleteOnboarding}
@@ -360,7 +365,9 @@ export const PosApp: React.FC<PosAppProps> = ({
   }
 
   const todayKey = getTodayDayKey(new Date().toISOString());
-  const todaySession = db.sessions.find((s) => s.dayKey === todayKey);
+  const todaySession =
+    db.sessions.find((s) => s.dayKey === todayKey && s.status === 'open') ||
+    db.sessions.find((s) => s.dayKey === todayKey);
   const dayClosed = todaySession?.status === 'closed';
   const readOnly = db.restaurant.activeWriterDevice !== 'PC' || Boolean(otherDeviceLockedLabel);
   const heartbeatOk = isRestaurantResponding(db.restaurant.heartbeatAt, new Date().toISOString());
@@ -477,17 +484,13 @@ export const PosApp: React.FC<PosAppProps> = ({
     let latestSnapshot: BackupSnapshot | null = null;
     onDbChange((prev) => {
       const closed = closeDailySession(prev, dayKey, countedCash, expectedCash, gapReason, currentUser);
-      const snap = createBackupSnapshot(closed, `cloture-${dayKey}`, 'daily');
-      latestSnapshot = snap;
-      return {
-        ...closed,
-        backups: [snap, ...closed.backups].slice(0, 30),
-      };
+      latestSnapshot = closed.backups[0] ?? null;
+      return closed;
     });
-    // C4 — Téléchargement automatique de la sauvegarde JSON à chaque clôture
+    // C4 — Téléchargement automatique de la sauvegarde unique à chaque clôture
     if (latestSnapshot) {
       triggerJsonBackupDownload(latestSnapshot);
-      setSyncNotice('Journée clôturée et sauvegarde JSON téléchargée automatiquement.');
+      setSyncNotice('Journée clôturée et copie de sauvegarde enregistrée.');
     }
   };
 
@@ -659,7 +662,7 @@ export const PosApp: React.FC<PosAppProps> = ({
                     className="flex min-h-[48px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
                   >
                     <QrCode className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-                    <span>Lien PWA & QR</span>
+                    <span>Lien client & QR</span>
                   </button>
 
                   <button
@@ -783,6 +786,7 @@ export const PosApp: React.FC<PosAppProps> = ({
                   ticketNumber={nextTicketPreview}
                   readOnly={readOnly}
                   dayClosed={dayClosed}
+                  hasOpenSession={todaySession?.status === 'open'}
                   onOrderTypeChange={setOrderType}
                   onCartChange={setCart}
                   onHoldOrder={handleHoldOrder}
@@ -805,6 +809,7 @@ export const PosApp: React.FC<PosAppProps> = ({
                     setPaymentModalOpen(true);
                   }}
                   onGoToMenu={() => setActiveTab('stock')}
+                  onGoToClosing={() => setActiveTab('cloture')}
                 />
               )}
 
@@ -851,9 +856,7 @@ export const PosApp: React.FC<PosAppProps> = ({
                   onSellToCounter={(id) => {
                     let updated: Order | undefined;
                     onDbChange((prev) => {
-                      const next = updateClientOrderStatus(prev, id, 'annulee', currentUser, {
-                        soldToCounterCustomer: true,
-                      });
+                      const next = sellOrderToCounterCustomer(prev, id, currentUser, isOfflineSim);
                       updated = next.orders.find((o) => o.id === id);
                       return next;
                     });
@@ -882,6 +885,7 @@ export const PosApp: React.FC<PosAppProps> = ({
                 <PosExpensesView
                   db={db}
                   dayClosed={dayClosed}
+                  onGoToClosing={() => setActiveTab('cloture')}
                   onAddExpense={(payload: {
                     amount: number;
                     label: string;
@@ -911,6 +915,18 @@ export const PosApp: React.FC<PosAppProps> = ({
                   onUpsertProduct={(product: Product) =>
                     onDbChange((prev) => upsertProduct(prev, product, currentUser))
                   }
+                  onDeleteProduct={(productId: string) => {
+                    let mode: 'deleted' | 'archived' = 'deleted';
+                    onDbChange((prev) => {
+                      const res = deleteProduct(prev, productId, currentUser);
+                      mode = res.mode;
+                      return res.db;
+                    });
+                    if (cloudUserEmail) {
+                      void deactivateCloudMenuItem(db.restaurant.restaurant_id, productId);
+                    }
+                    return mode;
+                  }}
                   onAddCategory={(name: string) => {
                     let createdId = '';
                     onDbChange((prev) => {
@@ -926,10 +942,15 @@ export const PosApp: React.FC<PosAppProps> = ({
               {activeTab === 'cloture' && (
                 <PosClosingView
                   db={db}
+                  currentUser={currentUser}
                   onOpenDay={(dayKey, openingFloat) =>
                     onDbChange((prev) => openDailySession(prev, dayKey, openingFloat, currentUser))
                   }
                   onCloseDay={handleCloseDayWithBackup}
+                  onReopenDay={(sessionId, reason) => {
+                    onDbChange((prev) => reopenDailySession(prev, sessionId, reason, currentUser));
+                    setSyncNotice('Journée rouverte. Vous pouvez reprendre les ventes.');
+                  }}
                 />
               )}
 
@@ -1030,6 +1051,12 @@ export const PosApp: React.FC<PosAppProps> = ({
         publicBaseUrl={db.restaurant.publicBaseUrl}
         cloudUserEmail={cloudUserEmail}
         cloudSyncing={cloudSyncing}
+        cloudSyncedAt={db.restaurant.cloudSyncedAt}
+        onUpdatePublicBaseUrl={(url) =>
+          onDbChange((prev) =>
+            updateRestaurantConfig(prev, { publicBaseUrl: url.trim() || undefined }, currentUser)
+          )
+        }
         onSyncNow={onSyncNow}
         onSignInGoogle={onSignInGoogle}
         onSignOutGoogle={onSignOutGoogle}

@@ -680,6 +680,82 @@ export function cancelOrderWithReason(
   return next;
 }
 
+export function sellOrderToCounterCustomer(
+  db: AppDatabase,
+  orderId: string,
+  user: StaffUser,
+  isOffline: boolean
+): AppDatabase {
+  const order = db.orders.find((o) => o.id === orderId);
+  if (!order || order.status === 'annulee' || order.status === 'remise') return db;
+
+  const nowIso = new Date().toISOString();
+  const reason = 'Délai de retrait dépassé — revendue au comptoir';
+  const confirmedPaidCashOrOm = order.payments
+    .filter((p) => p.confirmed && p.method !== 'avoir')
+    .reduce((s, p) => s + p.amount, 0);
+
+  let next: AppDatabase = {
+    ...db,
+    orders: db.orders.map((o) =>
+      o.id === orderId
+        ? {
+            ...o,
+            status: 'annulee' as const,
+            soldToCounterCustomer: true,
+            cancelledAt: nowIso,
+            cancelledBy: user.name,
+            cancelReason: reason,
+            updatedAt: nowIso,
+          }
+        : o
+    ),
+  };
+
+  if (order.source === 'APP' && order.customerDeviceId && confirmedPaidCashOrOm > 0) {
+    next = {
+      ...next,
+      credits: [
+        {
+          id: generateUuid(),
+          restaurant_id: db.restaurant.restaurant_id,
+          customerDeviceId: order.customerDeviceId,
+          customerPhone: order.customerPhone || '',
+          amountDelta: confirmedPaidCashOrOm,
+          reason: `Avoir suite à revente au comptoir de ${order.ticketNumber}`,
+          orderId,
+          createdAt: nowIso,
+        },
+        ...next.credits,
+      ],
+    };
+  }
+
+  if (order.source === 'APP' && order.customerDeviceId) {
+    next = appendNotification(next, {
+      target: 'client',
+      customerDeviceId: order.customerDeviceId,
+      orderId,
+      title: `Commande ${order.ticketNumber} revendue`,
+      body:
+        confirmedPaidCashOrOm > 0
+          ? `Le délai de retrait étant dépassé, votre plat a été vendu au comptoir. Un avoir de ${confirmedPaidCashOrOm} FCFA a été ajouté à votre compte.`
+          : 'Le délai de retrait étant dépassé, votre article a été vendu à un client présent au comptoir.',
+      severity: 'error',
+      smsFallback: true,
+    });
+  }
+
+  next = appendAudit(
+    next,
+    'Revente au comptoir',
+    `${order.ticketNumber} (${order.total} FCFA)${confirmedPaidCashOrOm > 0 ? ` — Avoir créé : ${confirmedPaidCashOrOm} FCFA` : ''}`,
+    user
+  );
+  next = queueOperation(next, 'UPDATE_ORDER', `Revente ${order.ticketNumber}`, isOffline);
+  return next;
+}
+
 export function confirmOrangeMoneyPayment(
   db: AppDatabase,
   orderId: string,
@@ -1000,6 +1076,51 @@ export function closeDailySession(
   return next;
 }
 
+export function reopenDailySession(
+  db: AppDatabase,
+  sessionId: string,
+  reason: string,
+  user: StaffUser
+): AppDatabase {
+  const cleanReason = reason.trim();
+  if (!cleanReason) return db;
+  if (user.role !== 'gerant' && user.role !== 'proprietaire' && user.role !== 'admin') {
+    return db;
+  }
+  const target = db.sessions.find((s) => s.id === sessionId);
+  if (!target || target.status !== 'closed') return db;
+
+  const nowIso = new Date().toISOString();
+  const nextSessions = db.sessions.map((s) =>
+    s.id === sessionId
+      ? {
+          ...s,
+          status: 'open' as const,
+          closedAt: undefined,
+          closedBy: undefined,
+          corrections: [
+            {
+              id: generateUuid(),
+              note: `Journée rouverte — Motif : ${cleanReason}`,
+              by: user.name,
+              at: nowIso,
+            },
+            ...s.corrections,
+          ],
+        }
+      : s
+  );
+
+  let next: AppDatabase = { ...db, sessions: nextSessions };
+  next = appendAudit(
+    next,
+    'Réouverture de journée',
+    `${target.dayKey} — Motif : ${cleanReason}`,
+    user
+  );
+  return next;
+}
+
 export function updateRestaurantConfig(
   db: AppDatabase,
   patch: Partial<RestaurantConfig>,
@@ -1037,6 +1158,40 @@ export function upsertProduct(
     next = appendAudit(next, 'Produit ajouté', `${product.name} (${product.price} FCFA)`, user);
   }
   return next;
+}
+
+export function deleteProduct(
+  db: AppDatabase,
+  productId: string,
+  user: StaffUser
+): { db: AppDatabase; mode: 'deleted' | 'archived' } {
+  const target = db.products.find((p) => p.id === productId);
+  if (!target) return { db, mode: 'deleted' };
+
+  const usedInOrders = db.orders.some((o) =>
+    o.lines.some((l) => l.productId === productId)
+  );
+  const usedInMovements = db.stockMovements.some((m) => m.productId === productId);
+  const preserveForHistory = usedInOrders || usedInMovements;
+
+  const products = preserveForHistory
+    ? db.products.map((p) =>
+        p.id === productId ? { ...p, active: false, deleted: true, manualSoldOut: true } : p
+      )
+    : db.products.filter((p) => p.id !== productId);
+
+  const heldOrders = db.heldOrders
+    .map((h) => ({ ...h, lines: h.lines.filter((l) => l.productId !== productId) }))
+    .filter((h) => h.lines.length > 0);
+
+  let next: AppDatabase = { ...db, products, heldOrders };
+  next = appendAudit(
+    next,
+    preserveForHistory ? 'Plat archivé (supprimé de la carte)' : 'Plat supprimé',
+    `${target.name} (${target.price} FCFA)`,
+    user
+  );
+  return { db: next, mode: preserveForHistory ? 'archived' : 'deleted' };
 }
 
 export function upsertCategory(

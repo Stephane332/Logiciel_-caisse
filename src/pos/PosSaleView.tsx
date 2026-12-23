@@ -32,6 +32,7 @@ interface PosSaleViewProps {
   ticketNumber: string;
   readOnly: boolean;
   dayClosed: boolean;
+  hasOpenSession?: boolean;
   onOrderTypeChange: (type: OrderType) => void;
   onCartChange: (lines: OrderLineSnapshot[]) => void;
   onHoldOrder: () => void;
@@ -39,6 +40,7 @@ interface PosSaleViewProps {
   onDeleteHeld: (heldId: string) => void;
   onOpenPayment: () => void;
   onGoToMenu?: () => void;
+  onGoToClosing?: () => void;
 }
 
 export const PosSaleView: React.FC<PosSaleViewProps> = ({
@@ -48,6 +50,7 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
   ticketNumber,
   readOnly,
   dayClosed,
+  hasOpenSession = true,
   onOrderTypeChange,
   onCartChange,
   onHoldOrder,
@@ -55,10 +58,12 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
   onDeleteHeld,
   onOpenPayment,
   onGoToMenu,
+  onGoToClosing,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [heldOpen, setHeldOpen] = useState(false);
+  const [stockNotice, setStockNotice] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const brand = db.restaurant.primaryColor || 'var(--brand)';
@@ -67,6 +72,15 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
     () => db.categories.filter((c) => c.active).sort((a, b) => a.sortOrder - b.sortOrder),
     [db.categories]
   );
+
+  useEffect(() => {
+    if (
+      selectedCategory !== 'all' &&
+      !activeCategories.some((c) => c.id === selectedCategory)
+    ) {
+      setSelectedCategory('all');
+    }
+  }, [activeCategories, selectedCategory]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -118,6 +132,11 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [cart, readOnly, dayClosed, onCartChange, onOpenPayment]);
 
+  const showStockNotice = (msg: string) => {
+    setStockNotice(msg);
+    window.setTimeout(() => setStockNotice((cur) => (cur === msg ? null : cur)), 2500);
+  };
+
   const addToCart = (product: Product) => {
     if (readOnly || dayClosed) return;
     const avail = getProductAvailability(product, db.stockMovements, db.orders);
@@ -125,6 +144,10 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
 
     const existing = cart.find((l) => l.productId === product.id);
     if (existing) {
+      if (product.trackStock && existing.quantity >= avail.availableStock) {
+        showStockNotice(`Stock disponible atteint pour ${product.name} (${avail.availableStock}).`);
+        return;
+      }
       onCartChange(
         cart.map((l) => (l.productId === product.id ? { ...l, quantity: l.quantity + 1 } : l))
       );
@@ -146,6 +169,17 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
 
   const updateQty = (productId: string, delta: number) => {
     if (readOnly || dayClosed) return;
+    if (delta > 0) {
+      const product = db.products.find((p) => p.id === productId);
+      const line = cart.find((l) => l.productId === productId);
+      if (product?.trackStock && line) {
+        const avail = getProductAvailability(product, db.stockMovements, db.orders);
+        if (line.quantity + delta > avail.availableStock) {
+          showStockNotice(`Stock disponible atteint pour ${product.name} (${avail.availableStock}).`);
+          return;
+        }
+      }
+    }
     const next = cart
       .map((l) => (l.productId === productId ? { ...l, quantity: l.quantity + delta } : l))
       .filter((l) => l.quantity > 0);
@@ -167,9 +201,33 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
           <InlineAlert
             tone="danger"
             title="Journée clôturée"
-            description="Ouvrez une nouvelle journée dans Clôture pour reprendre les ventes."
+            description="La caisse est verrouillée. Rouvrez la journée dans Clôture pour reprendre les ventes."
+            action={
+              onGoToClosing ? (
+                <Button variant="secondary" onClick={onGoToClosing}>
+                  Aller à Clôture
+                </Button>
+              ) : undefined
+            }
           />
         )}
+
+        {!dayClosed && !hasOpenSession && (
+          <InlineAlert
+            tone="warning"
+            title="Journée non ouverte"
+            description="Définissez votre fond de caisse initial pour un suivi exact des espèces."
+            action={
+              onGoToClosing ? (
+                <Button variant="secondary" onClick={onGoToClosing}>
+                  Ouvrir la journée
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
+
+        {stockNotice && <InlineAlert tone="warning" title={stockNotice} />}
 
         {/* Rangée unique : pastilles catégories (48px, Tout en premier) + recherche discrète */}
         <div className="flex flex-wrap items-center gap-3">
@@ -501,7 +559,7 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
           <div className="flex items-center justify-between px-1">
             <button
               type="button"
-              disabled={cart.length === 0 || readOnly}
+              disabled={cart.length === 0 || readOnly || dayClosed}
               onClick={onHoldOrder}
               className="inline-flex min-h-[48px] items-center gap-1.5 text-[14px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
@@ -510,7 +568,7 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={cart.length === 0}
+              disabled={cart.length === 0 || readOnly}
               onClick={() => onCartChange([])}
               className="inline-flex min-h-[48px] items-center gap-1.5 text-[14px] font-semibold text-[var(--text-secondary)] hover:text-[var(--status-danger)] disabled:opacity-40"
             >

@@ -37,36 +37,35 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="legal-modal-title"
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4"
           onClick={onClose}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 14 }}
+            initial={{ opacity: 0, scale: 0.95, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#E6DFD5] bg-white shadow-2xl dark:border-[#3A3228] dark:bg-[#231F19]"
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl"
           >
             {/* En-tête */}
-            <div className="flex items-start justify-between gap-4 border-b border-[#E6DFD5] px-6 py-5 dark:border-[#3A3228]">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4 sm:px-6">
+              <div className="flex min-w-0 items-center gap-3">
                 <div
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm"
                   style={{ backgroundColor: primaryColor }}
                 >
                   <ShieldCheck className="h-5 w-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h2
                     id="legal-modal-title"
-                    className="text-lg font-extrabold text-[#1F1B16] dark:text-[#F5F1EB]"
+                    className="truncate text-[18px] font-extrabold text-[var(--text-primary)]"
                   >
-                    Confidentialité & mentions légales
+                    Informations légales
                   </h2>
-                  <p className="text-xs text-[#6B645C] dark:text-[#B8AFA5]">
-                    Innova Group · Concepteur : Sawadogo Ange Stéphane ·{' '}
-                    <span className="whitespace-nowrap">21 déc. 2026</span>
+                  <p className="truncate text-[14px] text-[var(--text-secondary)]">
+                    {restaurantName || 'Innova Group'}
                   </p>
                 </div>
               </div>
@@ -74,20 +73,19 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer"
-                className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-[#E6DFD5] px-3 text-xs font-semibold text-[#6B645C] hover:bg-[#F2EDE6] dark:border-[#3A3228] dark:text-[#B8AFA5]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-                <span>Fermer</span>
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Onglets animés */}
-            <div className="border-b border-[#E6DFD5] bg-[#FAF8F5] px-6 py-2.5 dark:border-[#3A3228] dark:bg-[#17140F]">
-              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white p-1 border border-[#E6DFD5] dark:bg-[#231F19] dark:border-[#3A3228]">
+            {/* Onglets lisibles sur mobile 390px */}
+            <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-2.5 sm:px-6">
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1">
                 {(
                   [
-                    { id: 'privacy', label: 'Politique de confidentialité', icon: Lock },
-                    { id: 'terms', label: 'Conditions & mentions', icon: FileText },
+                    { id: 'privacy', label: 'Confidentialité', icon: Lock },
+                    { id: 'terms', label: 'Mentions légales', icon: FileText },
                   ] as const
                 ).map(({ id, label, icon: Icon }) => {
                   const active = tab === id;
@@ -96,10 +94,10 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
                       key={id}
                       type="button"
                       onClick={() => setTab(id)}
-                      className={`relative flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold whitespace-nowrap transition-colors ${
+                      className={`relative flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 text-[14px] font-bold whitespace-nowrap transition-colors ${
                         active
                           ? 'text-white'
-                          : 'text-[#6B645C] hover:text-[#1F1B16] dark:text-[#B8AFA5]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {active && (
@@ -111,8 +109,8 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
                         />
                       )}
                       <span className="relative z-10 flex items-center gap-1.5">
-                        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{label}</span>
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{label}</span>
                       </span>
                     </button>
                   );
@@ -121,7 +119,7 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
             </div>
 
             {/* Contenu défilable */}
-            <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm leading-relaxed text-[#1F1B16] dark:text-[#F5F1EB]">
+            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5 text-[14px] leading-relaxed text-[var(--text-primary)] sm:px-6">
               <AnimatePresence mode="wait">
                 {tab === 'privacy' ? (
                   <motion.div
@@ -132,69 +130,56 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
                     transition={{ duration: 0.16 }}
                     className="space-y-4"
                   >
-                    <section className="rounded-2xl border border-[#E6DFD5] bg-[#FAF8F5] p-4 dark:border-[#3A3228] dark:bg-[#17140F]">
-                      <p className="text-xs font-bold uppercase tracking-wider text-[#6B645C] dark:text-[#B8AFA5]">
-                        Concepteur et responsable du logiciel
+                    <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4">
+                      <p className="text-[14px] font-bold text-[var(--text-primary)]">
+                        Respect de votre vie privée
                       </p>
-                      <p className="mt-1 font-bold text-[#1F1B16] dark:text-[#F5F1EB]">
-                        Sawadogo Ange Stéphane — Concepteur de l’application et du logiciel Innova Group
-                      </p>
-                      <p className="mt-1 text-xs text-[#6B645C] dark:text-[#B8AFA5]">
-                        Ouagadougou, Burkina Faso
-                        {restaurantName ? ` · Établissement utilisateur : ${restaurantName}` : ''}
+                      <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
+                        Établissement : <strong className="text-[var(--text-primary)]">{restaurantName || 'Innova Group'}</strong>
+                        {restaurantPhone ? ` · Tél. : ${restaurantPhone}` : ''}
                       </p>
                     </section>
 
                     <div>
-                      <h3 className="font-bold">1. Données collectées (strict minimum)</h3>
-                      <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[#6B645C] dark:text-[#B8AFA5]">
-                        <li>
-                          <strong className="text-[#1F1B16] dark:text-[#F5F1EB]">Côté restaurant :</strong>{' '}
-                          nom de l’établissement, coordonnées, menu, photos importées, prix, ventes, dépenses et mouvements de stock.
-                        </li>
-                        <li>
-                          <strong className="text-[#1F1B16] dark:text-[#F5F1EB]">Côté personnel :</strong>{' '}
-                          nom, rôle et code PIN à 4 chiffres enregistré uniquement sous forme hachée (jamais en clair).
-                        </li>
-                        <li>
-                          <strong className="text-[#1F1B16] dark:text-[#F5F1EB]">Côté client :</strong>{' '}
-                          nom et numéro de téléphone demandés uniquement lors de la validation d’une commande, ainsi que la position GPS facultative en mode livraison.
-                        </li>
-                      </ul>
-                    </div>
-
-                    <div>
-                      <h3 className="font-bold">2. Finalités d’utilisation</h3>
-                      <p className="mt-1 text-[#6B645C] dark:text-[#B8AFA5]">
-                        Les données servent exclusivement à préparer, encaisser, suivre et livrer les commandes, gérer les avoirs éventuels, assurer la clôture de caisse et protéger le restaurant contre les erreurs ou pertes de saisie. Aucune donnée n’est vendue ni transmise à des régies publicitaires.
+                      <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                        1. Informations demandées
+                      </h3>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        Pour préparer et suivre votre commande, seules les informations strictement nécessaires sont demandées : votre nom, votre numéro de téléphone et, en cas de livraison, votre indication de lieu.
                       </p>
                     </div>
 
                     <div>
-                      <h3 className="font-bold">3. Sécurité des paiements Orange Money</h3>
-                      <p className="mt-1 text-[#6B645C] dark:text-[#B8AFA5]">
-                        Innova Group ne demande et ne stocke jamais votre code secret Orange Money, mot de passe bancaire ou numéro de carte. Les paiements mobiles s’effectuent par code USSD officiel et seule la référence de transaction saisie par le caissier est conservée pour le suivi comptable.
+                      <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                        2. Utilisation de vos coordonnées
+                      </h3>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        Vos coordonnées servent uniquement à confirmer votre commande, vous prévenir lorsqu’elle est prête et gérer vos éventuels avoirs auprès de ce restaurant. Elles ne sont jamais vendues ni utilisées pour de la publicité.
                       </p>
                     </div>
 
                     <div>
-                      <h3 className="font-bold">4. Stockage local et mode hors ligne</h3>
-                      <p className="mt-1 text-[#6B645C] dark:text-[#B8AFA5]">
-                        Dans cette version autonome, vos données sont conservées localement sur votre appareil afin de garantir un fonctionnement continu même sans connexion internet. L’historique client est lié à l’appareil utilisé afin qu’aucun client ne puisse consulter les commandes d’un autre.
+                      <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                        3. Sécurité des paiements Orange Money
+                      </h3>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        Votre code secret Orange Money n’est jamais demandé ni conservé. Le paiement se fait directement depuis votre téléphone et seule la référence de confirmation est enregistrée par le restaurant.
                       </p>
                     </div>
 
                     <div>
-                      <h3 className="font-bold">5. Vos droits (accès, export, suppression)</h3>
-                      <p className="mt-1 text-[#6B645C] dark:text-[#B8AFA5]">
-                        Conformément aux principes applicables de protection des données personnelles au Burkina Faso (Loi n° 001-2021/AN — Commission de l’Informatique et des Libertés), chaque utilisateur peut exporter ses données (JSON / CSV), demander une correction ou supprimer ses données personnelles à tout moment depuis l’onglet « Commandes » (côté client) ou « Réglages &gt; Sauvegardes &amp; secours » (côté gérant).
+                      <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                        4. Vos droits
+                      </h3>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        Conformément à la réglementation en vigueur au Burkina Faso (loi n° 001-2021/AN), vous pouvez effacer vos coordonnées à tout moment depuis l’onglet « Mes commandes » ou contacter le restaurant.
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#2F9E44]/30 bg-[#2F9E44]/8 p-3.5 text-xs text-[#1F6F2E] dark:text-[#7DE090]">
-                      <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <div className="flex items-start gap-2.5 rounded-xl border border-[var(--status-success)]/35 bg-[var(--status-success)]/10 p-3.5 text-[14px] text-[var(--status-success)]">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>
-                        Aucun traceur publicitaire, aucun cookie tiers intrusif, aucune revente de données personnelles.
+                        Aucune publicité ciblée, aucune revente de vos informations.
                       </span>
                     </div>
                   </motion.div>
@@ -207,72 +192,70 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
                     transition={{ duration: 0.16 }}
                     className="space-y-4"
                   >
-                    <section className="rounded-2xl border border-[#E6DFD5] bg-[#FAF8F5] p-4 dark:border-[#3A3228] dark:bg-[#17140F]">
-                      <p className="text-xs font-bold uppercase tracking-wider text-[#6B645C] dark:text-[#B8AFA5]">
-                        Mentions légales & propriété intellectuelle
+                    <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4">
+                      <p className="text-[14px] font-bold text-[var(--text-primary)]">
+                        {restaurantName || 'Innova Group'}
                       </p>
-                      <p className="mt-1 font-bold text-[#1F1B16] dark:text-[#F5F1EB]">
-                        © 2026 Innova Group — Tous droits réservés à Sawadogo Ange Stéphane
-                      </p>
-                      <p className="mt-1 text-xs text-[#6B645C] dark:text-[#B8AFA5]">
-                        Application de caisse et de commande client conçue par Sawadogo Ange Stéphane (Ouagadougou, Burkina Faso).
+                      <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
+                        Service de commande et de retrait{restaurantPhone ? ` · Tél. : ${restaurantPhone}` : ''}.
                       </p>
                     </section>
 
                     <div>
-                      <h3 className="font-bold">1. Objet du logiciel</h3>
-                      <p className="mt-1 text-[#6B645C] dark:text-[#B8AFA5]">
-                        Innova Group met à disposition un outil de gestion de point de vente, de suivi de stock, de clôture journalière et de commande en ligne pour les établissements de restauration rapide.
+                      <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                        1. Commandes et disponibilité
+                      </h3>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        Les plats, prix et disponibilités sont affichés tels que proposés par le restaurant. Les prix indiqués sont en francs CFA (FCFA).
                       </p>
                     </div>
 
                     <div>
-                      <h3 className="font-bold">2. Tickets et portée fiscale</h3>
-                      <p className="mt-1 text-[#6B645C] dark:text-[#B8AFA5]">
-                        Les reçus générés par l’application constituent des tickets de caisse internes et ne sont jamais présentés comme une facture électronique certifiée. Chaque restaurant demeure responsable du respect de ses obligations fiscales et légales locales.
+                      <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                        2. Retrait, retards et avoirs
+                      </h3>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        Pour une commande à emporter, les plats sont réservés pendant le délai affiché lors de la validation. Sans retrait dans ce délai, une commande déjà payée est annulée et son montant reste disponible en avoir pour une prochaine commande dans ce restaurant (aucun remboursement en espèces).
                       </p>
                     </div>
 
                     <div>
-                      <h3 className="font-bold">3. Réservations, acomptes et avoirs</h3>
-                      <p className="mt-1 text-[#6B645C] dark:text-[#B8AFA5]">
-                        Pour les commandes à emporter, les articles sont réservés pendant le délai configuré par l’établissement. Lorsqu’une commande payée à l’avance n’est pas récupérée dans le délai imparti, son montant n’est pas remboursé mais transformé en avoir utilisable lors d’une prochaine commande dans le même restaurant.
+                      <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                        3. Justificatifs de paiement
+                      </h3>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        Les tickets remis par l’établissement sont des justificatifs internes de commande et de paiement.
                       </p>
                     </div>
 
-                    <div>
-                      <h3 className="font-bold">4. Sauvegardes & responsabilité d’exploitation</h3>
-                      <p className="mt-1 text-[#6B645C] dark:text-[#B8AFA5]">
-                        Il est recommandé au gérant d’exporter régulièrement ses sauvegardes (JSON / CSV) depuis les réglages afin de disposer d’une copie externe en cas de perte ou de panne matérielle de l’appareil.
+                    <div className="border-t border-[var(--border-subtle)] pt-4">
+                      <p className="text-[14px] text-[var(--text-secondary)]">
+                        Solution éditée par{' '}
+                        <strong className="text-[var(--text-primary)]">Innova Group</strong> — Sawadogo Ange Stéphane, Ouahigouya, Burkina Faso.
                       </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 border-t border-[#E6DFD5] pt-4 text-xs text-[#6B645C] dark:border-[#3A3228] dark:text-[#B8AFA5]">
-                      <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        Contact concepteur :{' '}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[14px] text-[var(--text-secondary)]">
+                        <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <a
                           href="mailto:stephanesawdogo@gmail.com"
-                          className="font-semibold text-[#1F1B16] underline dark:text-[#F5F1EB]"
+                          className="font-semibold text-[var(--text-primary)] underline"
                         >
                           stephanesawdogo@gmail.com
                         </a>
-                        {restaurantPhone ? ` · Restaurant : ${restaurantPhone}` : ''}
-                      </span>
+                      </div>
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
 
-            <div className="flex items-center justify-end border-t border-[#E6DFD5] bg-[#FAF8F5] px-6 py-3.5 dark:border-[#3A3228] dark:bg-[#17140F]">
+            <div className="flex items-center justify-end border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-5 py-3 sm:px-6">
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] rounded-xl px-5 text-sm font-bold text-white"
+                className="min-h-[46px] w-full rounded-xl px-5 text-[14px] font-bold text-white sm:w-auto"
                 style={{ backgroundColor: primaryColor }}
               >
-                J’ai compris
+                Fermer
               </button>
             </div>
           </motion.div>

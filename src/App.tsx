@@ -15,7 +15,6 @@ import {
 } from './services/firebase';
 import {
   acquireActiveWriterLock,
-  fetchPublicRestaurantStorefront,
   getOrCreatePosDeviceId,
   getRequestedRestaurantIdFromUrl,
   initCloudConnection,
@@ -23,6 +22,7 @@ import {
   subscribeActiveWriterLock,
   subscribeClientOrderStatus,
   subscribeCloudOrdersForPos,
+  subscribePublicRestaurantStorefront,
   syncOrderStatusUpdateToCloud,
   syncRestaurantToCloud,
   syncServerClockOffset,
@@ -82,6 +82,7 @@ export default function App() {
         idbDb.orders.length > dbRef.current.orders.length ||
         idbDb.products.length > dbRef.current.products.length
       ) {
+        dbRef.current = idbDb;
         setDb(idbDb);
       }
     });
@@ -115,6 +116,7 @@ export default function App() {
     return subscribeDatabaseSync(() => {
       const reloaded = loadDatabaseWithIntegrityCheck();
       if (!reloaded.corrupted) {
+        dbRef.current = reloaded.db;
         setDb(reloaded.db);
       }
     });
@@ -148,41 +150,59 @@ export default function App() {
   ]);
 
   const handleDbChange = useCallback((updater: (prev: AppDatabase) => AppDatabase) => {
-    setDb((prev) => {
-      const next = updater(prev);
-      persistDatabase(next, true);
-      return next;
-    });
+    const next = updater(dbRef.current);
+    dbRef.current = next;
+    persistDatabase(next, true);
+    setDb(next);
   }, []);
 
-  // Mode CLIENT : chargement du restaurant ciblé via ?r=<restaurantId> depuis Firestore
+  // Mode CLIENT : abonnement TEMPS RÉEL à la boutique ciblée via ?r=<restaurantId> (ou restaurant courant)
   useEffect(() => {
     if (surface !== 'client') return;
-    const requestedId = getRequestedRestaurantIdFromUrl();
-    if (!requestedId) return;
-    let cancelled = false;
+    const targetId =
+      getRequestedRestaurantIdFromUrl() || dbRef.current.restaurant.restaurant_id;
+    if (!targetId) return;
 
-    fetchPublicRestaurantStorefront(requestedId)
-      .then((snapshot) => {
-        if (cancelled || !snapshot) return;
+    const unsub = subscribePublicRestaurantStorefront(targetId, {
+      onRestaurant: (patch) => {
+        handleDbChange((prev) => {
+          const switchingRestaurant = prev.restaurant.restaurant_id !== patch.restaurant_id;
+          return {
+            ...prev,
+            restaurant: {
+              ...prev.restaurant,
+              ...patch,
+              id: patch.restaurant_id,
+              restaurant_id: patch.restaurant_id,
+            },
+            ...(switchingRestaurant ? { stockMovements: [], orders: [] } : {}),
+          };
+        });
+      },
+      onCategories: (categories) => {
         handleDbChange((prev) => ({
           ...prev,
-          restaurant: {
-            ...prev.restaurant,
-            ...snapshot.restaurant,
-            id: snapshot.restaurant.restaurant_id,
-            restaurant_id: snapshot.restaurant.restaurant_id,
-          },
-          categories: snapshot.categories.length > 0 ? snapshot.categories : prev.categories,
-          products: snapshot.products.length > 0 ? snapshot.products : prev.products,
+          categories,
         }));
-      })
-      .catch((err) => {
-        console.warn('Chargement boutique cloud ignoré (hors ligne ou introuvable) :', err);
-      });
+      },
+      onProducts: (products) => {
+        handleDbChange((prev) => ({
+          ...prev,
+          products,
+          // Ne jamais écraser les mouvements de stock locaux si la caisse partage le même navigateur
+          stockMovements:
+            prev.users.length === 0 && prev.restaurant.restaurant_id === targetId
+              ? []
+              : prev.stockMovements,
+        }));
+      },
+      onError: () => {
+        // Hors ligne ou boutique pas encore publiée : le cache local reste affiché
+      },
+    });
 
     return () => {
-      cancelled = true;
+      unsub();
     };
   }, [surface, handleDbChange]);
 
@@ -286,6 +306,64 @@ export default function App() {
     };
   }, [surface, authReady, cloudUser, posRestaurantId, handleDbChange]);
 
+  // Mode CAISSE : publication automatique temps réel vers le cloud à chaque changement menu/stock/réglages
+  const autoSyncSignature =
+    surface === 'pos'
+      ? JSON.stringify({
+          r: {
+            n: db.restaurant.name,
+            o: db.restaurant.isOpen,
+            p: db.restaurant.primaryColor,
+            ph: db.restaurant.phone,
+            h: db.restaurant.openingHoursLabel,
+            df: db.restaurant.deliveryFee,
+            dm: db.restaurant.deliveryEstimatedMinutes,
+            sm: db.restaurant.surgeMode,
+            se: db.restaurant.surgeExtraMinutes,
+            om: db.restaurant.orangeMoneyNumber,
+            mc: db.restaurant.orangeMoneyMerchantCode,
+            u: db.restaurant.ussdTemplate,
+            pm: db.restaurant.prepaymentMode,
+            dp: db.restaurant.depositPercent,
+          },
+          c: db.categories.map((x) => `${x.id}:${x.name}:${x.active}:${x.sortOrder}`),
+          p: db.products.map(
+            (x) =>
+              `${x.id}:${x.name}:${x.price}:${x.active}:${x.deleted ? 1 : 0}:${x.manualSoldOut ? 1 : 0}:${x.categoryId}:${x.prepMinutes}:${x.description}:${x.imageUrl?.startsWith('data:') ? 'local' : x.imageUrl || ''}`
+          ),
+          s: db.stockMovements.length,
+        })
+      : '';
+  const lastAutoSyncSigRef = useRef<string>('');
+
+  useEffect(() => {
+    if (surface !== 'pos' || !authReady || !cloudUser?.emailVerified || !posRestaurantId) return;
+    if (!autoSyncSignature || autoSyncSignature === lastAutoSyncSigRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      lastAutoSyncSigRef.current = autoSyncSignature;
+      void syncRestaurantToCloud(dbRef.current, cloudUser.uid)
+        .then((res) => {
+          if (res.ok) {
+            const syncedAt = new Date().toISOString();
+            handleDbChange((prev) => ({
+              ...prev,
+              restaurant: {
+                ...prev.restaurant,
+                cloudOwnerUid: cloudUser.uid,
+                cloudSyncedAt: syncedAt,
+              },
+            }));
+          }
+        })
+        .catch(() => {
+          // Non bloquant : réessaiera à la prochaine modification ou au clic manuel
+        });
+    }, 800);
+
+    return () => window.clearTimeout(timer);
+  }, [surface, authReady, cloudUser, posRestaurantId, autoSyncSignature, handleDbChange]);
+
   const isLockedByOtherDevice = Boolean(
     writerLock &&
       writerLock.deviceId &&
@@ -299,7 +377,7 @@ export default function App() {
 
   const handleSyncNow = useCallback(async () => {
     if (!cloudUser?.emailVerified) {
-      setCloudMessage('Connectez un compte Google vérifié pour activer le cloud.');
+      setCloudMessage('Connectez un compte Google vérifié pour activer la synchronisation en ligne.');
       return;
     }
     setCloudSyncing(true);
@@ -316,7 +394,7 @@ export default function App() {
             cloudSyncedAt: syncedAt,
           },
         }));
-        setCloudMessage('Menu et boutique publiés dans le cloud Firebase.');
+        setCloudMessage('Menu et boutique mis à jour en ligne.');
       } else {
         setCloudMessage(res.reason || 'Synchronisation impossible pour le moment.');
       }
@@ -342,7 +420,7 @@ export default function App() {
           cloudSyncedAt: new Date().toISOString(),
         },
       }));
-      setCloudMessage('Cloud activé et boutique publiée avec succès.');
+      setCloudMessage('Synchronisation activée et boutique publiée avec succès.');
     } catch {
       setCloudMessage('Connexion Google annulée ou bloquée par le navigateur.');
     } finally {
@@ -353,7 +431,7 @@ export default function App() {
   const handleSignOutGoogle = useCallback(async () => {
     await signOutFirebase();
     setCloudUser(null);
-    setCloudMessage('Déconnecté du cloud. La caisse continue hors ligne.');
+    setCloudMessage('Synchronisation déconnectée. La caisse continue hors ligne.');
   }, []);
 
   const handleSyncOrderStatus = useCallback(

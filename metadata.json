@@ -1,6 +1,6 @@
 {
   "name": "FasoCaisse",
-  "description": "Caisse hors ligne et application client installable pour fast-food à Ouagadougou.",
+  "description": "Caisse hors ligne et application client installable pour fast-food à Ouahigouya.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

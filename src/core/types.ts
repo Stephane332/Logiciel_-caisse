@@ -112,6 +112,7 @@ export interface Product {
   lowStockThreshold: number;
   manualSoldOut: boolean;
   active: boolean; // désactivé = disparaît de la vente, reste dans l'historique
+  deleted?: boolean; // supprimé de la carte active, conservé si présent dans l'historique
   accentTone: 'orange' | 'amber' | 'terracotta' | 'olive' | 'espresso' | 'cream';
   iconKey: 'burger' | 'chicken' | 'fries' | 'wrap' | 'drink' | 'sauce' | 'dessert' | 'combo';
   imageUrl?: string;
@@ -137,6 +138,7 @@ export interface OrderLineSnapshot {
   quantity: number;
   prepMinutes: number;
   resellable: boolean;
+  note?: string; // précision client (ex. sans oignon)
 }
 
 export interface PaymentEntry {

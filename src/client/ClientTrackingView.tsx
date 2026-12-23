@@ -361,11 +361,17 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
               ? 'Le délai de retrait étant dépassé, le plat a été vendu au comptoir.'
               : currentOrder.cancelReason || 'Le délai de retrait a expiré.'}
           </p>
-          {currentOrder.payments.reduce((s, p) => s + p.amount, 0) > 0 && (
-            <p className="text-[14px] font-bold text-[var(--status-success)]">
-              Votre paiement est gardé en avoir pour votre prochaine commande ({formatFcfa(currentOrder.payments.reduce((s, p) => s + p.amount, 0))}).
-            </p>
-          )}
+          {(() => {
+            const confirmedPaid = currentOrder.payments
+              .filter((p) => p.confirmed && p.method !== 'avoir')
+              .reduce((s, p) => s + p.amount, 0);
+            if (confirmedPaid <= 0) return null;
+            return (
+              <p className="text-[14px] font-bold text-[var(--status-success)]">
+                Votre paiement est gardé en avoir pour votre prochaine commande ({formatFcfa(confirmedPaid)}).
+              </p>
+            );
+          })()}
           {onBackToMenu && (
             <Button variant="primary" onClick={onBackToMenu}>
               Revenir au menu

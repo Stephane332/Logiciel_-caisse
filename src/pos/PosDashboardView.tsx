@@ -20,7 +20,9 @@ interface PosDashboardViewProps {
 export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentUser }) => {
   const canViewGlobal = hasPermission(currentUser.role, 'view_global_dashboard');
   const todayKey = getTodayDayKey(new Date().toISOString());
-  const session = db.sessions.find((s) => s.dayKey === todayKey);
+  const session =
+    db.sessions.find((s) => s.dayKey === todayKey && s.status === 'open') ||
+    db.sessions.find((s) => s.dayKey === todayKey);
 
   const summary = useMemo(
     () => computeDaySummary(todayKey, db.orders, db.expenses, session),
@@ -64,7 +66,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+          <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
             <p className="text-[14px] font-medium text-[var(--text-secondary)]">Aujourd’hui</p>
             <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
               {formatFcfa(own.todayTotal)}
@@ -73,19 +75,19 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
               {own.todayCount} vente{own.todayCount > 1 ? 's' : ''}
             </p>
           </div>
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+          <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
             <p className="text-[14px] font-medium text-[var(--text-secondary)]">7 derniers jours</p>
             <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
               {formatFcfa(own.weekTotal)}
             </p>
           </div>
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+          <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
             <p className="text-[14px] font-medium text-[var(--text-secondary)]">Ce mois</p>
             <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
               {formatFcfa(own.monthTotal)}
             </p>
           </div>
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+          <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
             <p className="text-[14px] font-medium text-[var(--text-secondary)]">Vente la plus élevée</p>
             <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
               {formatFcfa(own.bestSale)}
@@ -94,7 +96,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
         </div>
 
         {/* Barre d'objectif du jour */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="text-base font-bold text-[var(--text-primary)]">
               Objectif du jour
@@ -115,7 +117,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+          <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
             <h3 className="text-base font-bold text-[var(--text-primary)]">
               Vos plats les plus vendus
             </h3>
@@ -134,7 +136,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
               </ul>
             )}
           </div>
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+          <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
             <h3 className="text-base font-bold text-[var(--text-primary)]">
               Votre meilleure journée
             </h3>
@@ -181,7 +183,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
           <button
             type="button"
             onClick={() => exportDaySummaryCsv(summary, db.restaurant.name)}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white px-3.5 text-sm font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3.5 text-sm font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>Excel (CSV)</span>
@@ -189,7 +191,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white px-3.5 text-sm font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3.5 text-sm font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
           >
             <Printer className="h-4 w-4" aria-hidden="true" />
             <span>PDF / Imprimer</span>
@@ -226,7 +228,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
 
       {/* KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
           <p className="text-[14px] font-medium text-[var(--text-secondary)]">Chiffre d’affaires</p>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
             {formatFcfa(summary.revenue)}
@@ -235,7 +237,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
             {summary.salesCount} vente(s) · Panier moy. {formatFcfa(summary.averageBasket)}
           </p>
         </div>
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
           <p className="text-[14px] font-medium text-[var(--text-secondary)]">Solde du jour</p>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
             {formatFcfa(summary.dayBalance)}
@@ -244,7 +246,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
             Dépenses : {formatFcfa(summary.expensesTotal)}
           </p>
         </div>
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
           <p className="text-[14px] font-medium text-[var(--text-secondary)]">Espèces vs Orange Money</p>
           <p className="mt-2 font-mono-num text-lg font-bold text-[var(--text-primary)]">
             {formatFcfa(summary.cashSales)}
@@ -253,7 +255,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
             OM : {formatFcfa(summary.orangeMoneySales)}
           </p>
         </div>
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
           <p className="text-[14px] font-medium text-[var(--text-secondary)]">Livraisons (à part)</p>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
             {formatFcfa(summary.deliveryFeesTotal)}
@@ -266,7 +268,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
 
       {/* Produits populaires (graphique simple en barres) et classement caissiers */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
           <h3 className="text-base font-bold text-[var(--text-primary)]">
             Produits les plus vendus
           </h3>
@@ -301,7 +303,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
           )}
         </div>
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
           <h3 className="text-base font-bold text-[var(--text-primary)]">
             Classement des caissiers
           </h3>

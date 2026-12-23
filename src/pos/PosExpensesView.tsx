@@ -8,6 +8,7 @@ import { InlineAlert } from '../components/StatusLabel';
 interface PosExpensesViewProps {
   db: AppDatabase;
   dayClosed: boolean;
+  onGoToClosing?: () => void;
   onAddExpense: (payload: {
     amount: number;
     label: string;
@@ -27,6 +28,7 @@ const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
 export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
   db,
   dayClosed,
+  onGoToClosing,
   onAddExpense,
 }) => {
   const [amount, setAmount] = useState('');
@@ -73,13 +75,24 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
           tone="danger"
           title="Journée clôturée"
           description="Impossible d’ajouter une dépense sur une journée verrouillée."
+          action={
+            onGoToClosing ? (
+              <button
+                type="button"
+                onClick={onGoToClosing}
+                className="min-h-[40px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-[14px] font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+              >
+                Aller à Clôture
+              </button>
+            ) : undefined
+          }
         />
       )}
 
       <div className="grid gap-5 lg:grid-cols-12">
         <form
           onSubmit={handleSubmit}
-          className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-white p-5 lg:col-span-5 bg-[var(--surface-card)]"
+          className="space-y-4 rounded-2xl border border-[var(--border-subtle)] p-5 lg:col-span-5 bg-[var(--surface-card)]"
         >
           <h3 className="text-lg font-bold text-[var(--text-primary)]">
             Nouvelle sortie d’argent
@@ -166,7 +179,7 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
           </button>
         </form>
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 lg:col-span-7 bg-[var(--surface-card)]">
+        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 lg:col-span-7 bg-[var(--surface-card)]">
           <div className="flex items-baseline justify-between gap-4 border-b border-[var(--border-subtle)] pb-3 ">
             <h3 className="text-lg font-bold text-[var(--text-primary)]">
               Dépenses du jour

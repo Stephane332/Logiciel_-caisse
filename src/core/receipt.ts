@@ -53,6 +53,9 @@ export function buildReceiptText(
   for (const item of order.lines) {
     const qtyLabel = `${item.quantity}x ${item.productName}`;
     lines.push(pairLine(qtyLabel, formatFcfa(item.unitPrice * item.quantity), width));
+    if (item.note && item.note.trim()) {
+      lines.push(`  Note : ${item.note.trim()}`);
+    }
   }
 
   lines.push(sep);

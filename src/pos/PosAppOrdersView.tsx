@@ -98,14 +98,14 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-white p-1 bg-[var(--surface-card)]">
+        <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] p-1 bg-[var(--surface-card)]">
           <button
             type="button"
             onClick={() => setFilter('active')}
             className={`min-h-[40px] rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition ${
               filter === 'active'
-                ? 'bg-[var(--text-primary)] text-white dark:text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] dark:text-[var(--text-secondary)]'
+                ? 'bg-[var(--text-primary)] text-[var(--surface-card)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             En cours
@@ -115,8 +115,8 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
             onClick={() => setFilter('all')}
             className={`min-h-[40px] rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition ${
               filter === 'all'
-                ? 'bg-[var(--text-primary)] text-white dark:text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] dark:text-[var(--text-secondary)]'
+                ? 'bg-[var(--text-primary)] text-[var(--surface-card)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             Toutes
@@ -142,7 +142,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
       {refError && <InlineAlert tone="danger" title={refError} />}
 
       {orders.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-white p-12 text-center bg-[var(--surface-card)]">
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] p-12 text-center bg-[var(--surface-card)]">
           <PackageCheck className="h-8 w-8 text-[var(--text-secondary)]" aria-hidden="true" />
           <p className="mt-3 text-base font-bold text-[var(--text-primary)]">
             Aucune commande en attente
@@ -182,7 +182,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
             return (
               <div
                 key={order.id}
-                className={`rounded-2xl border bg-white p-5 bg-[var(--surface-card)] ${
+                className={`rounded-2xl border p-5 bg-[var(--surface-card)] ${
                   overdue
                     ? 'border-[#E03131]/60'
                     : 'border-[var(--border-subtle)] '
@@ -251,11 +251,18 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                 {/* Lignes de commande */}
                 <div className="mt-4 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] py-2 dark:divide-[var(--border-subtle)] ">
                   {order.lines.map((l) => (
-                    <div key={l.id} className="flex items-center justify-between py-1.5 text-sm">
-                      <span className="text-[var(--text-primary)]">
-                        <span className="font-mono-num font-bold">{l.quantity}x</span> {l.productName}
-                      </span>
-                      <span className="font-mono-num text-[var(--text-secondary)]">
+                    <div key={l.id} className="flex items-start justify-between gap-2 py-1.5 text-sm">
+                      <div className="min-w-0">
+                        <span className="text-[var(--text-primary)]">
+                          <span className="font-mono-num font-bold">{l.quantity}x</span> {l.productName}
+                        </span>
+                        {l.note && l.note.trim() && (
+                          <p className="text-[14px] italic text-[var(--text-secondary)]">
+                            Note : {l.note.trim()}
+                          </p>
+                        )}
+                      </div>
+                      <span className="shrink-0 font-mono-num text-[var(--text-secondary)]">
                         {formatFcfa(l.unitPrice * l.quantity)}
                       </span>
                     </div>
@@ -292,7 +299,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                         onChange={(e) =>
                           setOmRefs((prev) => ({ ...prev, [order.id]: e.target.value }))
                         }
-                        className="min-h-[44px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-white px-3 font-mono-num text-sm text-[var(--text-primary)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
+                        className="min-h-[44px] flex-1 rounded-xl border border-[var(--border-subtle)] px-3 font-mono-num text-sm text-[var(--text-primary)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
                       />
                       <button
                         type="button"
@@ -335,9 +342,14 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                   {order.status === 'prete' && (
                     <button
                       type="button"
-                      disabled={readOnly}
+                      disabled={readOnly || Boolean(pendingOmPayment)}
+                      title={
+                        pendingOmPayment
+                          ? 'Confirmez d’abord le paiement Orange Money'
+                          : undefined
+                      }
                       onClick={() => onMarkDelivered(order.id)}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--text-primary)] px-4 text-sm font-bold text-white disabled:opacity-45 dark:text-[var(--text-primary)]"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--text-primary)] px-4 text-sm font-bold text-[var(--surface-card)] disabled:opacity-45"
                     >
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                       <span>Remise</span>
@@ -357,7 +369,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                   {order.customerPhone && (
                     <a
                       href={`tel:${order.customerPhone.replace(/\s+/g, '')}`}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-white px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
                     >
                       <Phone className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Appeler</span>
@@ -369,7 +381,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                         href={mapsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-white px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
                       >
                         <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Ouvrir dans Google Maps</span>

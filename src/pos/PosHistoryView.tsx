@@ -69,7 +69,7 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
         <button
           type="button"
           onClick={() => exportOrdersHistoryCsv(filteredOrders)}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
         >
           <Download className="h-4 w-4" aria-hidden="true" />
           <span>Exporter Excel (CSV)</span>
@@ -85,7 +85,7 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Rechercher ticket, plat ou client"
             aria-label="Rechercher dans l'historique"
-            className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-white pl-10 pr-4 text-sm bg-[var(--surface-card)]"
+            className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] pl-10 pr-4 text-sm bg-[var(--surface-card)]"
           />
         </div>
 
@@ -93,7 +93,7 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
           aria-label="Filtrer par source"
           value={sourceFilter}
           onChange={(e) => setSourceFilter(e.target.value as typeof sourceFilter)}
-          className="min-h-[46px] rounded-xl border border-[var(--border-subtle)] bg-white px-3 text-sm font-medium bg-[var(--surface-card)]"
+          className="min-h-[46px] rounded-xl border border-[var(--border-subtle)] px-3 text-sm font-medium bg-[var(--surface-card)]"
         >
           <option value="all">Toutes sources</option>
           <option value="PC">Caisse PC</option>
@@ -105,7 +105,7 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
           aria-label="Filtrer par statut"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-          className="min-h-[46px] rounded-xl border border-[var(--border-subtle)] bg-white px-3 text-sm font-medium bg-[var(--surface-card)]"
+          className="min-h-[46px] rounded-xl border border-[var(--border-subtle)] px-3 text-sm font-medium bg-[var(--surface-card)]"
         >
           <option value="all">Tous statuts</option>
           <option value="valid">Valides</option>
@@ -114,13 +114,13 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
       </div>
 
       {filteredOrders.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-white p-10 text-center bg-[var(--surface-card)]">
+        <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-10 text-center bg-[var(--surface-card)]">
           <p className="text-base font-semibold text-[var(--text-primary)]">
             Aucune vente correspondante
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-white bg-[var(--surface-card)]">
+        <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <table className="w-full min-w-[740px] text-left text-sm">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] text-[14px] font-semibold text-[var(--text-secondary)] dark:text-[var(--text-secondary)]">
@@ -183,20 +183,31 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
                         <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Ticket</span>
                       </button>
-                      {canCancel && o.status !== 'annulee' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCancelTarget(o);
-                            setCancelReason('');
-                            setCancelError(null);
-                          }}
-                          className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#E03131]/35 bg-[#E03131]/8 px-2.5 text-[14px] font-semibold text-[#B42323] hover:bg-[#E03131]/15 dark:text-[#FF9B9B]"
-                        >
-                          <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Annuler</span>
-                        </button>
-                      )}
+                      {canCancel && o.status !== 'annulee' && (() => {
+                        const orderDayClosed = db.sessions.some(
+                          (s) => s.dayKey === o.dayKey && s.status === 'closed'
+                        );
+                        return (
+                          <button
+                            type="button"
+                            disabled={orderDayClosed}
+                            title={
+                              orderDayClosed
+                                ? 'Journée clôturée — rouvrez-la dans Clôture pour modifier'
+                                : undefined
+                            }
+                            onClick={() => {
+                              setCancelTarget(o);
+                              setCancelReason('');
+                              setCancelError(null);
+                            }}
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#E03131]/35 bg-[#E03131]/8 px-2.5 text-[14px] font-semibold text-[#B42323] hover:bg-[#E03131]/15 disabled:cursor-not-allowed disabled:opacity-40 dark:text-[#FF9B9B]"
+                          >
+                            <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Annuler</span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   </td>
                 </tr>
@@ -208,7 +219,7 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
 
       {receiptOrder && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-white p-6 bg-[var(--surface-card)]">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] p-6 bg-[var(--surface-card)]">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-[var(--text-primary)]">
                 Réimpression · {receiptOrder.ticketNumber}
@@ -230,7 +241,7 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
             <button
               type="button"
               onClick={() => window.print()}
-              className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] px-4 text-sm font-bold text-white dark:text-[var(--text-primary)]"
+              className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] px-4 text-sm font-bold text-[var(--surface-card)]"
             >
               <Printer className="h-4 w-4" aria-hidden="true" />
               <span>Imprimer / PDF</span>
@@ -241,7 +252,7 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
 
       {cancelTarget && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-white p-6 bg-[var(--surface-card)]">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] p-6 bg-[var(--surface-card)]">
             <h3 className="text-lg font-bold text-[var(--text-primary)]">
               Annuler la vente {cancelTarget.ticketNumber}
             </h3>
@@ -268,7 +279,7 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCancelTarget(null)}
-                className="min-h-[48px] rounded-xl border border-[var(--border-subtle)] bg-white text-sm font-semibold bg-[var(--surface-card)]"
+                className="min-h-[48px] rounded-xl border border-[var(--border-subtle)] text-sm font-semibold bg-[var(--surface-card)]"
               >
                 Retour
               </button>

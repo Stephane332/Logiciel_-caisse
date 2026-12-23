@@ -605,3 +605,137 @@ test('C4/H6: 5000 simulated sales aggregate cleanly in well under 5 seconds', ()
   assert.ok(elapsedMs < 5000, `Aggregation took ${elapsedMs}ms`);
 });
 
+test('deleteProduct: hard-deletes unused dish and archives dish referenced in orders', async () => {
+  const { deleteProduct } = await import('../services/store');
+  const db = buildSeedDatabase('2026-12-23T12:00:00.000Z');
+  const manager = db.users.find((u) => u.role === 'gerant') || db.users[0];
+
+  // Produit jamais vendu ni mouvementé -> suppression physique complète
+  const unusedProd = {
+    ...db.products[0],
+    id: 'prod-unused-test',
+    name: 'Plat Test Inutilisé',
+  };
+  const dbWithUnused = { ...db, products: [...db.products, unusedProd] };
+  const hardRes = deleteProduct(dbWithUnused, unusedProd.id, manager);
+  assert.equal(hardRes.mode, 'deleted');
+  assert.equal(
+    hardRes.db.products.some((p) => p.id === unusedProd.id),
+    false
+  );
+
+  // Produit déjà présent dans l'historique des commandes -> archivage (active=false, deleted=true)
+  const usedProductId = db.orders[0].lines[0].productId;
+  const archiveRes = deleteProduct(db, usedProductId, manager);
+  assert.equal(archiveRes.mode, 'archived');
+  const archived = archiveRes.db.products.find((p) => p.id === usedProductId);
+  assert.ok(archived);
+  assert.equal(archived.active, false);
+  assert.equal(archived.deleted, true);
+  assert.equal(archived.manualSoldOut, true);
+  // L'historique comptable reste intact
+  assert.equal(archiveRes.db.orders[0].lines[0].productId, usedProductId);
+});
+
+test('reopenDailySession: enforces manager role & reason, unlocks day and logs correction', async () => {
+  const { closeDailySession, openDailySession, reopenDailySession } = await import('../services/store');
+  let db = buildSeedDatabase('2026-12-23T12:00:00.000Z');
+  const manager = db.users.find((u) => u.role === 'gerant')!;
+  const cashier = db.users.find((u) => u.role === 'caissier')!;
+  const dayKey = '2026-12-23';
+
+  db = openDailySession(db, dayKey, 10000, manager);
+  db = closeDailySession(db, dayKey, 10000, 10000, '', manager);
+  const closedSession = db.sessions.find((s) => s.dayKey === dayKey)!;
+  assert.equal(closedSession.status, 'closed');
+
+  // Caissier refusé
+  const deniedCashier = reopenDailySession(db, closedSession.id, 'Besoin de vendre', cashier);
+  assert.equal(deniedCashier.sessions.find((s) => s.id === closedSession.id)?.status, 'closed');
+
+  // Motif vide refusé
+  const deniedEmpty = reopenDailySession(db, closedSession.id, '   ', manager);
+  assert.equal(deniedEmpty.sessions.find((s) => s.id === closedSession.id)?.status, 'closed');
+
+  // Gérant avec motif accepté
+  const reopened = reopenDailySession(db, closedSession.id, 'Service du soir', manager);
+  const active = reopened.sessions.find((s) => s.id === closedSession.id)!;
+  assert.equal(active.status, 'open');
+  assert.equal(active.corrections.length, 1);
+  assert.ok(active.corrections[0].note.includes('Service du soir'));
+  assert.ok(reopened.auditLogs.some((a) => a.action === 'Réouverture de journée'));
+});
+
+test('sellOrderToCounterCustomer: creates customer credit only for confirmed non-avoir payments', async () => {
+  const { sellOrderToCounterCustomer } = await import('../services/store');
+  const db = buildSeedDatabase('2026-12-23T12:00:00.000Z');
+  const manager = db.users.find((u) => u.role === 'gerant')!;
+
+  const paidAppOrder: Order = {
+    id: 'app-paid-test',
+    restaurant_id: db.restaurant.restaurant_id,
+    ticketNumber: 'APP-0777',
+    source: 'APP',
+    type: 'a_emporter',
+    status: 'prete',
+    lines: [
+      {
+        id: 'l-paid',
+        productId: db.products[0].id,
+        productName: db.products[0].name,
+        unitPrice: 2000,
+        quantity: 2,
+        prepMinutes: 10,
+        resellable: true,
+        note: 'Sans oignon',
+      },
+    ],
+    subtotal: 4000,
+    deliveryFee: 0,
+    creditApplied: 0,
+    total: 4000,
+    payments: [
+      {
+        id: 'p-om-confirmed',
+        restaurant_id: db.restaurant.restaurant_id,
+        orderId: 'app-paid-test',
+        method: 'orange_money',
+        amount: 2000,
+        confirmed: true,
+        reference: 'OM-123',
+        createdAt: '2026-12-23T12:00:00.000Z',
+      },
+      {
+        id: 'p-om-pending',
+        restaurant_id: db.restaurant.restaurant_id,
+        orderId: 'app-paid-test',
+        method: 'orange_money',
+        amount: 2000,
+        confirmed: false,
+        createdAt: '2026-12-23T12:01:00.000Z',
+      },
+    ],
+    dayKey: '2026-12-23',
+    customerDeviceId: 'dev-credit-test',
+    customerName: 'Amina',
+    customerPhone: '70112233',
+    requiresPrepayment: true,
+    requiredAmount: 2000,
+    createdAt: '2026-12-23T12:00:00.000Z',
+    updatedAt: '2026-12-23T12:00:00.000Z',
+    syncStatus: 'synced',
+  };
+
+  const withOrder = { ...db, orders: [paidAppOrder, ...db.orders] };
+  const afterResale = sellOrderToCounterCustomer(withOrder, paidAppOrder.id, manager, false);
+  const resold = afterResale.orders.find((o) => o.id === paidAppOrder.id)!;
+  assert.equal(resold.status, 'annulee');
+  assert.equal(resold.soldToCounterCustomer, true);
+  // Seul le paiement confirmé de 2000 FCFA devient un avoir
+  const createdCredit = afterResale.credits.find((c) => c.orderId === paidAppOrder.id)!;
+  assert.ok(createdCredit);
+  assert.equal(createdCredit.amountDelta, 2000);
+  // La note client figure sur le ticket imprimé
+  const receipt = buildReceiptText(paidAppOrder, db.restaurant);
+  assert.ok(receipt.includes('Sans oignon'));
+});

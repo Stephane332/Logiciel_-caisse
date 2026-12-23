@@ -248,7 +248,7 @@ export function buildGoogleMapsLink(lat?: number, lng?: number, description?: st
     return `https://www.google.com/maps?q=${lat},${lng}`;
   }
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    `${description || ''} Ouagadougou`
+    `${description || ''} Burkina Faso`.trim()
   )}`;
 }
 

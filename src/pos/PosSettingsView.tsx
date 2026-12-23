@@ -115,7 +115,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
           className={`inline-flex min-h-[48px] items-center gap-2 rounded-xl border px-4 text-sm font-bold transition ${
             db.restaurant.surgeMode
               ? 'border-[#F59F00] bg-[#F59F00] text-[var(--text-primary)]'
-              : 'border-[var(--border-subtle)] bg-white text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]'
+              : 'border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]'
           }`}
         >
           <Flame className="h-4 w-4" aria-hidden="true" />
@@ -128,7 +128,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
 
       {savedMsg && <InlineAlert tone="success" title={savedMsg} />}
 
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-white p-1 bg-[var(--surface-card)]">
+      <div className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-subtle)] p-1 bg-[var(--surface-card)]">
         {(
           [
             ['general', 'Restaurant & horaires'],
@@ -155,7 +155,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
       {(activeTab === 'general' || activeTab === 'payments') && (
         <form
           onSubmit={handleSave}
-          className="space-y-6 rounded-2xl border border-[var(--border-subtle)] bg-white p-5 sm:p-6 bg-[var(--surface-card)]"
+          className="space-y-6 rounded-2xl border border-[var(--border-subtle)] p-5 sm:p-6 bg-[var(--surface-card)]"
         >
           {activeTab === 'general' && (
             <>
@@ -382,7 +382,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
               <InlineAlert
                 tone="warning"
                 title="Vérification obligatoire avant mise en service"
-                description="Si aucun code marchand distinct n’est saisi, le paramètre MARCHAND est remplacé par le numéro Orange Money ci-dessus. Testez ce lien USSD (tel:) sur un vrai téléphone Android et un iPhone avec un petit montant avant d’ouvrir aux clients."
+                description="Si aucun code marchand distinct n’est saisi, le paramètre MARCHAND est remplacé par le numéro Orange Money ci-dessus. Testez ce code sur un vrai téléphone Android et un iPhone avec un petit montant avant d’ouvrir aux clients."
               />
 
               <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4 ">
@@ -424,7 +424,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                           },
                         })
                       }
-                      className="mt-2 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] bg-white px-2 font-mono-num text-sm bg-[var(--surface-card)]"
+                      className="mt-2 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] px-2 font-mono-num text-sm bg-[var(--surface-card)]"
                     />
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3 dark:bg-[var(--surface-muted)]">
@@ -460,7 +460,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                           },
                         })
                       }
-                      className="mt-2 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] bg-white px-2 font-mono-num text-sm bg-[var(--surface-card)]"
+                      className="mt-2 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] px-2 font-mono-num text-sm bg-[var(--surface-card)]"
                     />
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3 dark:bg-[var(--surface-muted)]">
@@ -499,7 +499,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                           },
                         })
                       }
-                      className="mt-2 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] bg-white px-2 font-mono-num text-sm bg-[var(--surface-card)]"
+                      className="mt-2 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] px-2 font-mono-num text-sm bg-[var(--surface-card)]"
                     />
                   </div>
                 </div>
@@ -562,7 +562,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
 
       {activeTab === 'users' && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+          <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
             <h3 className="text-lg font-bold text-[var(--text-primary)]">
               Comptes du personnel (PIN 4 chiffres haché)
             </h3>
@@ -603,7 +603,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
           {canManageUsers && (
             <form
               onSubmit={handleAddUser}
-              className="grid gap-3 rounded-2xl border border-[var(--border-subtle)] bg-white p-5 sm:grid-cols-4 bg-[var(--surface-card)]"
+              className="grid gap-3 rounded-2xl border border-[var(--border-subtle)] p-5 sm:grid-cols-4 bg-[var(--surface-card)]"
             >
               <input
                 type="text"
@@ -649,7 +649,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
       {activeTab === 'system' && (
         <div className="space-y-4">
           {/* Appareil actif (PC vs Téléphone de secours) & tests de résilience */}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 space-y-4 bg-[var(--surface-card)]">
+          <div className="rounded-2xl border border-[var(--border-subtle)] p-5 space-y-4 bg-[var(--surface-card)]">
             <h3 className="text-lg font-bold text-[var(--text-primary)]">
               Téléphone de secours et résilience
             </h3>
@@ -662,8 +662,8 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                 onClick={() => onSwitchWriterDevice('PC')}
                 className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl border px-4 text-sm font-semibold ${
                   db.restaurant.activeWriterDevice === 'PC'
-                    ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-white dark:border-[var(--surface-canvas)] dark:text-[var(--text-primary)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] dark:bg-[var(--surface-muted)]'
+                    ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] dark:bg-[var(--surface-muted)]'
                 }`}
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -674,8 +674,8 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                 onClick={() => onSwitchWriterDevice('TEL')}
                 className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl border px-4 text-sm font-semibold ${
                   db.restaurant.activeWriterDevice === 'TEL'
-                    ? 'border-[#E8590C] bg-[#E8590C] text-white'
-                    : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] dark:bg-[var(--surface-muted)]'
+                    ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] dark:bg-[var(--surface-muted)]'
                 }`}
               >
                 <Smartphone className="h-4 w-4" aria-hidden="true" />
@@ -683,36 +683,41 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
               </button>
             </div>
 
-            <div className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-4 ">
-              <button
-                type="button"
-                onClick={onSimulateHeartbeatLoss}
-                className="min-h-[42px] rounded-xl border border-[#F59F00]/50 bg-[#F59F00]/10 px-3 text-[14px] font-semibold text-[#6F4600] dark:text-[#FFD170]"
-              >
-                Tester coupure signal caisse (&gt;2 min)
-              </button>
-              <button
-                type="button"
-                onClick={onRestoreHeartbeat}
-                className="min-h-[42px] rounded-xl border border-[#2F9E44]/40 bg-[#2F9E44]/10 px-3 text-[14px] font-semibold text-[#1F6F2E] dark:text-[#7DE090]"
-              >
-                Rétablir signal caisse
-              </button>
-              <button
-                type="button"
-                onClick={onToggleBatteryLow}
-                className="min-h-[42px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-[14px] font-semibold dark:bg-[var(--surface-muted)]"
-              >
-                {batteryLowSimulated ? 'Arrêter alerte batterie' : 'Tester alerte batterie basse'}
-              </button>
-            </div>
+            <details className="border-t border-[var(--border-subtle)] pt-3">
+              <summary className="cursor-pointer text-[14px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                Diagnostic avancé (assistance technique)
+              </summary>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={onSimulateHeartbeatLoss}
+                  className="min-h-[42px] rounded-xl border border-[var(--status-warning)]/45 bg-[var(--status-warning)]/10 px-3 text-[14px] font-semibold text-[var(--status-warning)]"
+                >
+                  Simuler perte de signal
+                </button>
+                <button
+                  type="button"
+                  onClick={onRestoreHeartbeat}
+                  className="min-h-[42px] rounded-xl border border-[var(--status-success)]/40 bg-[var(--status-success)]/10 px-3 text-[14px] font-semibold text-[var(--status-success)]"
+                >
+                  Rétablir le signal
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleBatteryLow}
+                  className="min-h-[42px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-[14px] font-semibold text-[var(--text-primary)] dark:bg-[var(--surface-muted)]"
+                >
+                  {batteryLowSimulated ? 'Arrêter alerte batterie' : 'Tester alerte batterie'}
+                </button>
+              </div>
+            </details>
           </div>
 
           {/* Sauvegardes */}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 space-y-4 bg-[var(--surface-card)]">
+          <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-lg font-bold text-[var(--text-primary)]">
-                Sauvegardes locales ({db.backups.length})
+                Sauvegardes ({db.backups.length})
               </h3>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -729,7 +734,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                   className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-[14px] font-semibold dark:bg-[var(--surface-muted)]"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Exporter JSON</span>
+                  <span>Télécharger une copie</span>
                 </button>
               </div>
             </div>
@@ -764,7 +769,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
 
           {/* Journal d'audit */}
           {canViewLogs && (
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 bg-[var(--surface-card)]">
+            <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
               <h3 className="text-lg font-bold text-[var(--text-primary)]">
                 Journal d’audit récent
               </h3>
@@ -803,7 +808,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmReset(true)}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E03131]/40 bg-white px-4 text-[14px] font-bold text-[#B42323] hover:bg-[#E03131]/10 bg-[var(--surface-card)] dark:text-[#FF9B9B]"
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E03131]/40 px-4 text-[14px] font-bold text-[#B42323] hover:bg-[#E03131]/10 bg-[var(--surface-card)] dark:text-[#FF9B9B]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Réinitialiser à zéro</span>
@@ -823,7 +828,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmReset(false)}
-                    className="inline-flex min-h-[42px] items-center rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-[14px] font-semibold text-[var(--text-primary)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
+                    className="inline-flex min-h-[42px] items-center rounded-xl border border-[var(--border-subtle)] px-4 text-[14px] font-semibold text-[var(--text-primary)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
                   >
                     Annuler
                   </button>
@@ -832,12 +837,12 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
             </div>
           )}
           {onOpenSharePwa && (
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 space-y-3 bg-[var(--surface-card)]">
+            <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
               <h3 className="text-base font-bold text-[var(--text-primary)]">
-                Lien PWA client, QR code & Cloud Firebase
+                Lien de commande client & QR code
               </h3>
               <p className="text-[14px] text-[var(--text-secondary)]">
-                Partagez le lien de commande de votre boutique, activez la synchronisation temps réel et retrouvez les instructions pour l’installateur PC Windows (<strong>.exe</strong>).
+                Partagez le lien de votre boutique, activez la mise à jour en direct du menu et imprimez le QR code pour vos tables et votre comptoir.
               </p>
               <button
                 type="button"
@@ -846,20 +851,20 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                 style={{ backgroundColor: db.restaurant.primaryColor || '#E8590C' }}
               >
                 <Smartphone className="h-4 w-4" aria-hidden="true" />
-                <span>Ouvrir le lien PWA & synchronisation</span>
+                <span>Ouvrir le lien client & QR code</span>
               </button>
             </div>
           )}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5 space-y-3 bg-[var(--surface-card)]">
+          <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
             <h3 className="text-base font-bold text-[var(--text-primary)]">
-              Confidentialité, mentions légales & concepteur
+              Confidentialité & mentions légales
             </h3>
             <p className="text-[14px] text-[var(--text-secondary)]">
-              Innova Group v2.0 — Logiciel de caisse et application client conçus par{' '}
+              Innova Group — Logiciel de caisse et commande client ·{' '}
               <strong className="text-[var(--text-primary)]">
                 Sawadogo Ange Stéphane
               </strong>{' '}
-              (Ouagadougou, Burkina Faso).
+              (Ouahigouya, Burkina Faso).
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -868,7 +873,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                   setLegalTab('privacy');
                   setLegalOpen(true);
                 }}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Politique de confidentialité</span>
@@ -879,9 +884,9 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                   setLegalTab('terms');
                   setLegalOpen(true);
                 }}
-                className="inline-flex min-h-[42px] items-center rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
+                className="inline-flex min-h-[42px] items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
               >
-                Conditions & mentions légales
+                Mentions légales
               </button>
             </div>
           </div>

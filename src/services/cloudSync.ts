@@ -34,6 +34,7 @@ import {
   testConnection,
 } from './firebase';
 import { applyServerClockSample } from './clock';
+import { getProductAvailability } from '../core/stock';
 
 const MAX_LEN = {
   id: 128,
@@ -314,6 +315,9 @@ export async function syncRestaurantToCloud(
       const prodRef = doc(fsDb, 'restaurants', restaurantId, 'menu', prodId);
       const prodSnap = await getDoc(prodRef);
       const imgUrl = safeCloudImageUrl(p.imageUrl);
+      const avail = getProductAvailability(p, appDb.stockMovements, appDb.orders);
+      const isEffectivelyActive = Boolean(p.active && !p.deleted);
+      const isEffectivelySoldOut = Boolean(p.manualSoldOut || !avail.isAvailable);
       const prodData: Record<string, unknown> = {
         categoryId: safeId(p.categoryId),
         name: clip(p.name, MAX_LEN.name) || 'Plat',
@@ -323,8 +327,8 @@ export async function syncRestaurantToCloud(
         resellable: Boolean(p.resellable),
         trackStock: Boolean(p.trackStock),
         lowStockThreshold: Math.max(0, Math.min(10000, Math.round(p.lowStockThreshold || 0))),
-        manualSoldOut: Boolean(p.manualSoldOut),
-        active: Boolean(p.active),
+        manualSoldOut: isEffectivelySoldOut,
+        active: isEffectivelyActive,
         accentTone: p.accentTone || 'orange',
         iconKey: p.iconKey || 'burger',
         updatedAt: serverTimestamp(),
@@ -332,12 +336,14 @@ export async function syncRestaurantToCloud(
       if (imgUrl) prodData.imageUrl = imgUrl;
 
       if (!prodSnap.exists()) {
-        batch.set(prodRef, {
-          id: prodId,
-          restaurantId,
-          ...prodData,
-          createdAt: serverTimestamp(),
-        });
+        if (isEffectivelyActive) {
+          batch.set(prodRef, {
+            id: prodId,
+            restaurantId,
+            ...prodData,
+            createdAt: serverTimestamp(),
+          });
+        }
       } else {
         batch.update(prodRef, prodData);
       }
@@ -347,6 +353,30 @@ export async function syncRestaurantToCloud(
     return { ok: true };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, restPath);
+  }
+}
+
+/**
+ * Désactive immédiatement un plat supprimé côté caisse dans le catalogue public Firestore.
+ */
+export async function deactivateCloudMenuItem(
+  restaurantIdRaw: string,
+  productIdRaw: string
+): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return;
+  const restaurantId = safeId(restaurantIdRaw);
+  const prodId = safeId(productIdRaw);
+  try {
+    const prodRef = doc(fsDb, 'restaurants', restaurantId, 'menu', prodId);
+    const snap = await getDoc(prodRef);
+    if (!snap.exists()) return;
+    await updateDoc(prodRef, {
+      active: false,
+      manualSoldOut: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non bloquant si hors ligne : la prochaine synchro mettra à jour le catalogue
   }
 }
 
@@ -483,6 +513,148 @@ export async function fetchPublicRestaurantStorefront(
 }
 
 /**
+ * Écoute en TEMPS RÉEL la vitrine publique, les catégories et les produits disponibles d'un restaurant.
+ */
+export function subscribePublicRestaurantStorefront(
+  restaurantIdRaw: string,
+  callbacks: {
+    onRestaurant: (patch: Partial<RestaurantConfig> & { restaurant_id: string }) => void;
+    onCategories: (categories: Category[]) => void;
+    onProducts: (products: Product[]) => void;
+    onError?: () => void;
+  }
+): () => void {
+  const restaurantId = safeId(restaurantIdRaw);
+  let restaurantExistsInCloud = false;
+  let pendingCategories: Category[] | null = null;
+  let pendingProducts: Product[] | null = null;
+
+  const flushPending = () => {
+    if (!restaurantExistsInCloud) return;
+    if (pendingCategories !== null) {
+      callbacks.onCategories(pendingCategories);
+      pendingCategories = null;
+    }
+    if (pendingProducts !== null) {
+      callbacks.onProducts(pendingProducts);
+      pendingProducts = null;
+    }
+  };
+
+  const unsubRest = onSnapshot(
+    doc(fsDb, 'restaurants', restaurantId),
+    (snap) => {
+      if (!snap.exists()) {
+        restaurantExistsInCloud = false;
+        callbacks.onError?.();
+        return;
+      }
+      restaurantExistsInCloud = true;
+      const d = snap.data();
+      callbacks.onRestaurant({
+        id: restaurantId,
+        restaurant_id: restaurantId,
+        name: String(d.name || 'Innova Group'),
+        tagline: String(d.tagline || ''),
+        logoText: String(d.logoText || 'IG'),
+        primaryColor: String(d.primaryColor || '#E8590C'),
+        phone: String(d.phone || ''),
+        address: String(d.address || ''),
+        heroImageUrl: typeof d.heroImageUrl === 'string' ? d.heroImageUrl : undefined,
+        openingHoursLabel: String(d.openingHoursLabel || '11h00 – 23h00'),
+        isOpen: Boolean(d.isOpen),
+        deliveryFee: Math.round(Number(d.deliveryFee || 0)),
+        deliveryEstimatedMinutes: Math.round(Number(d.deliveryEstimatedMinutes || 35)),
+        cancelDelayMinutes: Math.round(Number(d.cancelDelayMinutes || 60)),
+        firmReservationGraceMinutes: Math.round(Number(d.firmReservationGraceMinutes || 10)),
+        surgeMode: Boolean(d.surgeMode),
+        surgeExtraMinutes: Math.round(Number(d.surgeExtraMinutes || 10)),
+        orangeMoneyNumber: String(d.orangeMoneyNumber || ''),
+        orangeMoneyMerchantCode: String(d.orangeMoneyMerchantCode || ''),
+        ussdTemplate: String(d.ussdTemplate || '*144*10*NUMERO*MONTANT#'),
+        prepaymentMode: d.prepaymentMode === 'totalite' ? 'totalite' : 'acompte',
+        depositPercent: Math.round(Number(d.depositPercent || 50)),
+        heartbeatAt: typeof d.heartbeatAt === 'string' ? d.heartbeatAt : new Date().toISOString(),
+        onboardingCompleted: true,
+      });
+      flushPending();
+    },
+    () => {
+      restaurantExistsInCloud = false;
+      callbacks.onError?.();
+    }
+  );
+
+  const unsubCats = onSnapshot(
+    query(
+      collection(fsDb, 'restaurants', restaurantId, 'categories'),
+      where('restaurantId', '==', restaurantId),
+      limit(60)
+    ),
+    (catsSnap) => {
+      const categories: Category[] = catsSnap.docs.map((cd) => {
+        const x = cd.data();
+        return {
+          id: String(x.id || cd.id),
+          restaurant_id: restaurantId,
+          name: String(x.name || ''),
+          sortOrder: Number(x.sortOrder || 0),
+          active: Boolean(x.active),
+        };
+      });
+      if (restaurantExistsInCloud) {
+        callbacks.onCategories(categories);
+      } else {
+        pendingCategories = categories;
+      }
+    },
+    () => callbacks.onError?.()
+  );
+
+  const unsubMenu = onSnapshot(
+    query(
+      collection(fsDb, 'restaurants', restaurantId, 'menu'),
+      where('restaurantId', '==', restaurantId),
+      limit(120)
+    ),
+    (menuSnap) => {
+      const products: Product[] = menuSnap.docs.map((pd) => {
+        const x = pd.data();
+        return {
+          id: String(x.id || pd.id),
+          restaurant_id: restaurantId,
+          categoryId: String(x.categoryId || ''),
+          name: String(x.name || ''),
+          description: String(x.description || ''),
+          price: Math.round(Number(x.price || 0)),
+          prepMinutes: Math.round(Number(x.prepMinutes || 10)),
+          resellable: Boolean(x.resellable),
+          trackStock: Boolean(x.trackStock),
+          lowStockThreshold: Math.round(Number(x.lowStockThreshold || 0)),
+          manualSoldOut: Boolean(x.manualSoldOut),
+          active: Boolean(x.active),
+          accentTone: (x.accentTone || 'orange') as Product['accentTone'],
+          iconKey: (x.iconKey || 'burger') as Product['iconKey'],
+          imageUrl: typeof x.imageUrl === 'string' ? x.imageUrl : undefined,
+        };
+      });
+      if (restaurantExistsInCloud) {
+        callbacks.onProducts(products);
+      } else {
+        pendingProducts = products;
+      }
+    },
+    () => callbacks.onError?.()
+  );
+
+  return () => {
+    unsubRest();
+    unsubCats();
+    unsubMenu();
+  };
+}
+
+/**
  * Soumet de façon atomique une commande client APP + sa projection publique orderStatus (zéro PII).
  */
 export async function submitClientOrderToCloud(
@@ -506,6 +678,7 @@ export async function submitClientOrderToCloud(
       quantity: Math.max(1, Math.round(l.quantity || 1)),
       prepMinutes: Math.max(0, Math.round(l.prepMinutes || 10)),
       resellable: Boolean(l.resellable),
+      ...(l.note ? { note: clip(l.note, 120) } : {}),
     }));
 
     const safePayments: PaymentEntry[] = order.payments.slice(0, 10).map((p) => ({
@@ -605,6 +778,9 @@ export async function syncOrderStatusUpdateToCloud(
         status: 'annulee',
         cancelReason: clip(order.cancelReason, MAX_LEN.cancelReason) || 'Annulée',
         cancelledBy: clip(order.cancelledBy, MAX_LEN.name) || 'Gérant',
+        ...(typeof order.soldToCounterCustomer === 'boolean'
+          ? { soldToCounterCustomer: order.soldToCounterCustomer }
+          : {}),
         updatedAt: serverTimestamp(),
       });
     } else {

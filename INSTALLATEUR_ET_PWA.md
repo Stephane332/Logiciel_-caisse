@@ -1,6 +1,6 @@
 # Guide de mise en ligne — Innova Group
 
-**Concepteur** : Sawadogo Ange Stéphane (`stephanesawdogo@gmail.com`) — Ouagadougou, Burkina Faso.
+**Concepteur** : Sawadogo Ange Stéphane (`stephanesawdogo@gmail.com`) — Ouahigouya, Burkina Faso.
 
 ---
 
@@ -30,7 +30,7 @@ L’installateur sera généré dans le dossier `release/`.
 ## 2. Partager le lien PWA client (`Innova Group` ou nom du restaurant)
 
 1. Publiez votre application depuis AI Studio (bouton *Publish*).
-2. Ouvrez la **Caisse** (via l’installateur PC Windows `.exe` ou via l’URL équipe réservée `https://<votre-domaine>/?app=caisse`), puis cliquez sur **Lien PWA** dans la barre supérieure (ou **Réglages → Lien PWA client & Cloud**).
+2. Ouvrez la **Caisse** (via l’installateur PC Windows `.exe` ou via l’URL équipe réservée `https://<votre-domaine>/?app=caisse`), puis cliquez sur le nom de la personne connectée → **Lien client & QR** (ou **Réglages → Lien de commande client & QR code**).
 3. Connectez votre **compte Google** pour activer la synchronisation temps réel **Firebase Firestore** et publier votre menu.
 4. Copiez le lien direct du restaurant (`https://<votre-domaine>/?view=client&r=<id>`) ou imprimez le **QR code** affiché pour le placer au comptoir et sur les tables.
 

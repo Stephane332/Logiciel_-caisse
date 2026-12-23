@@ -226,24 +226,24 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
             </span>
           </div>
           <h1 className="mt-5 max-w-sm text-3xl font-extrabold leading-[1.12] tracking-tight text-white xl:text-4xl">
-            Configurez votre poste d’encaissement en 4 étapes.
+            Configurez votre restaurant en 4 étapes.
           </h1>
           <p className="mt-3 max-w-sm text-sm leading-relaxed text-[var(--text-secondary)]">
-            Démarrage propre à zéro donnée fictive. Personnalisez votre enseigne, votre carte et vos accès équipe — la boutique client PWA reste séparée.
+            Personnalisez votre enseigne, votre carte, vos paiements et votre équipe pour commencer à encaisser immédiatement.
           </p>
 
           <div className="mt-8 space-y-2.5 text-[14px] text-slate-300">
             <div className="flex items-center gap-2.5">
               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: primaryColor }} />
-              <span>Caisse PC (.exe) et accès équipe protégés par PIN</span>
+              <span>Caisse et accès équipe protégés par code PIN</span>
             </div>
             <div className="flex items-center gap-2.5">
               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: primaryColor }} />
-              <span>Fonctionnement 100 % hors ligne + sync Firebase</span>
+              <span>Encaissement assuré même sans connexion internet</span>
             </div>
             <div className="flex items-center gap-2.5">
               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: primaryColor }} />
-              <span>Boutique client PWA dédiée sans accès à la caisse</span>
+              <span>Espace client dédié pour commander depuis son téléphone</span>
             </div>
           </div>
         </div>
@@ -362,7 +362,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
           </div>
 
           {/* Barre d'étapes animée avec layoutId */}
-          <div className="mt-6 grid grid-cols-4 gap-2 rounded-2xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-card dark:border-[var(--border-subtle)] bg-[var(--surface-card)]">
+          <div className="mt-6 grid grid-cols-4 gap-2 rounded-2xl border border-[var(--border-subtle)] p-1.5 shadow-card dark:border-[var(--border-subtle)] bg-[var(--surface-card)]">
             {steps.map((s, idx) => {
               const Icon = s.icon;
               const active = idx === step;
@@ -402,7 +402,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
           </div>
 
           {/* Formulaire animé par étape */}
-          <div className="mt-6 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-white p-6 shadow-card sm:p-7 bg-[var(--surface-card)]">
+          <div className="mt-6 overflow-hidden rounded-2xl border border-[var(--border-subtle)] p-6 shadow-card sm:p-7 bg-[var(--surface-card)]">
             <AnimatePresence mode="wait">
               {error && (
                 <motion.div
@@ -446,7 +446,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                     <input
                       id="wiz-name"
                       type="text"
-                      placeholder="Ex. Le Grill d’Ouaga"
+                      placeholder="Ex. Grillade du Nord"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-base text-[var(--text-primary)] transition focus:border-[#E8590C] focus:outline-none dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
@@ -497,7 +497,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                       <input
                         id="wiz-address"
                         type="text"
-                        placeholder="Ex. Ouaga 2000"
+                        placeholder="Ex. Secteur 1, Ouahigouya"
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
                         className="min-h-[48px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-sm text-[var(--text-primary)] dark:bg-[var(--surface-muted)] dark:text-[var(--text-primary)]"
@@ -520,7 +520,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                             className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3 text-[14px] font-semibold transition ${
                               selected
                                 ? 'border-[var(--text-primary)] bg-[var(--surface-canvas)] text-[var(--text-primary)] dark:border-white dark:bg-[var(--surface-muted)] dark:text-white'
-                                : 'border-[var(--border-subtle)] bg-white text-[var(--text-secondary)] hover:border-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-secondary)]'
+                                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-secondary)]'
                             }`}
                           >
                             <span
@@ -531,7 +531,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                           </button>
                         );
                       })}
-                      <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white px-2.5 text-[14px] font-semibold text-[var(--text-secondary)] bg-[var(--surface-card)] dark:text-[var(--text-secondary)]">
+                      <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-2.5 text-[14px] font-semibold text-[var(--text-secondary)] bg-[var(--surface-card)] dark:text-[var(--text-secondary)]">
                         <input
                           type="color"
                           value={primaryColor}
@@ -969,7 +969,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   setError(null);
                   setStep((s) => Math.max(0, s - 1));
                 }}
-                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--border-subtle)] disabled:opacity-40 bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--border-subtle)] disabled:opacity-40 bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 <span>Précédent</span>
@@ -999,7 +999,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2 px-1 text-[14px] text-[var(--text-secondary)]">
-            <span>Innova Group · Conçu par Sawadogo Ange Stéphane</span>
+            <span>Innova Group · Ouahigouya</span>
             <div className="flex items-center gap-3">
               <button
                 type="button"

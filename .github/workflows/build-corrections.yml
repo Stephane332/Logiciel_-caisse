@@ -25,6 +25,7 @@ jobs:
         shell: pwsh
         working-directory: published
         run: |
+          if (git ls-remote --heads origin boutique-build-2.3.0) { exit 0 }
           Copy-Item -Path ../dist -Destination ./dist -Recurse
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -35,6 +36,15 @@ jobs:
         run: npm install --no-save --legacy-peer-deps --no-audit --no-fund electron@33 electron-builder@25
       - name: Compiler la caisse
         run: npx electron-builder --win nsis --config electron-builder.yml --publish never
+      - name: Conserver les fichiers de recette Windows
+        shell: pwsh
+        working-directory: published
+        run: |
+          New-Item -ItemType Directory -Path ./recette -Force | Out-Null
+          Copy-Item -Path ../release/*.exe,../release/*.yml,../release/*.blockmap -Destination ./recette
+          git add -f recette
+          git commit -m "Windows installer for acceptance"
+          git push origin HEAD:refs/heads/installateur-recette-2.3.0
       - uses: actions/upload-artifact@v4
         with:
           name: Innova-Group-Recette-Windows

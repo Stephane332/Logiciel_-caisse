@@ -584,8 +584,13 @@ export default function App() {
         },
       }));
       setCloudMessage('Synchronisation activée et boutique publiée avec succès.');
-    } catch {
-      setCloudMessage('Connexion Google annulée ou bloquée par le navigateur.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('invalid') || msg.includes('auth/') || msg.includes('popup')) {
+        setCloudMessage('Erreur d’authentification Google : ajoutez votre domaine ou URL Cloud Run dans la console Firebase (Authentication > Paramètres > Domaines autorisés).');
+      } else {
+        setCloudMessage('Connexion Google annulée ou bloquée par le navigateur.');
+      }
     } finally {
       setCloudSyncing(false);
     }

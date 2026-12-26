@@ -88,12 +88,13 @@ function tsToIso(value: unknown): string {
 }
 
 export function buildPublicClientUrl(restaurantId: string, customBaseUrl?: string): string {
+  const defaultProdUrl = 'https://ais-pre-36mbvp5u2jq375gdztup7f-329604822379.europe-west2.run.app';
   const base =
     customBaseUrl && customBaseUrl.trim().startsWith('http')
       ? customBaseUrl.trim().replace(/\/+$/, '')
-      : typeof window !== 'undefined'
+      : typeof window !== 'undefined' && !window.location.hostname.includes('127.0.0.1') && !window.location.hostname.includes('localhost')
         ? window.location.origin
-        : '';
+        : defaultProdUrl;
   return `${base}/?view=client&r=${encodeURIComponent(safeId(restaurantId))}`;
 }
 

@@ -405,7 +405,7 @@ service cloud.firestore {
               !(existing().status in ['remise', 'annulee']) &&
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['status', 'payments', 'updatedAt', 'soldToCounterCustomer']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'cancelledBy', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'cancelledBy', 'soldToCounterCustomer', 'updatedAt']) ||
                 incoming().diff(existing()).affectedKeys().hasOnly(['lateReported', 'pickupTimeIso', 'updatedAt'])
               )
             )

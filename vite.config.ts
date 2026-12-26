@@ -12,18 +12,24 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['client-icon.svg', 'pos-icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Innova Group — Caisse & Commande Client',
-          short_name: 'Innova Group',
-          description: 'Caisse hors ligne et application client installable Innova Group pour fast-food et restaurants.',
+          name: 'Innova Group — Commande Client',
+          short_name: 'Commande Client',
+          description: 'Application client installable Innova Group pour commander rapidement au restaurant.',
           theme_color: '#E8590C',
           background_color: '#FAF8F5',
           display: 'standalone',
           start_url: '/?view=client',
           scope: '/',
           icons: [
+            {
+              src: '/client-icon.svg',
+              sizes: 'any',
+              type: 'image/svg+xml',
+              purpose: 'any',
+            },
             {
               src: '/pwa-192x192.png',
               sizes: '192x192',

@@ -15,7 +15,6 @@ import {
   Settings,
   ShieldAlert,
   ShoppingCart,
-  Smartphone,
   Wallet,
 } from 'lucide-react';
 import { hashPin, hasPermission, INACTIVITY_TIMEOUT_MS, roleLabel } from '../core/auth';
@@ -69,6 +68,7 @@ import { PosSaleView } from './PosSaleView';
 import { PosPaymentModal, type DraftPaymentLine } from './PosPaymentModal';
 import { InlineAlert } from '../components/StatusLabel';
 import { SharePwaModal } from '../components/SharePwaModal';
+import { PosBrandMark } from '../components/BrandMarks';
 
 const PosAppOrdersView = React.lazy(() =>
   import('./PosAppOrdersView').then((m) => ({ default: m.PosAppOrdersView }))
@@ -117,7 +117,6 @@ interface PosAppProps {
   onSyncNow?: () => void;
   onSyncOrderStatus?: (order: Order) => void;
   onDbChange: (updater: (prev: AppDatabase) => AppDatabase) => void;
-  onSwitchToClient: () => void;
 }
 
 export const PosApp: React.FC<PosAppProps> = ({
@@ -134,7 +133,6 @@ export const PosApp: React.FC<PosAppProps> = ({
   onSyncNow,
   onSyncOrderStatus,
   onDbChange,
-  onSwitchToClient,
 }) => {
   const [currentUser, setCurrentUser] = useState<StaffUser | null>(() => {
     if (typeof window !== 'undefined' && window.location.search.includes('autostart=1')) {
@@ -332,7 +330,6 @@ export const PosApp: React.FC<PosAppProps> = ({
         isInitialSetup={needsInitialOnboarding}
         onFinish={handleCompleteOnboarding}
         onCancel={needsInitialOnboarding ? undefined : () => setShowWizard(false)}
-        onSwitchToClient={onSwitchToClient}
       />
     );
   }
@@ -359,7 +356,6 @@ export const PosApp: React.FC<PosAppProps> = ({
             setActiveTab('vente');
           }
         }}
-        onSwitchToClient={onSwitchToClient}
       />
     );
   }
@@ -503,15 +499,15 @@ export const PosApp: React.FC<PosAppProps> = ({
         aria-label="Navigation principale caisse"
         className="flex shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 py-2 lg:sticky lg:top-0 lg:h-screen lg:w-[112px] lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:px-2 lg:py-3"
       >
-        {/* Monogramme compact */}
+        {/* Logo dédié logiciel de caisse */}
         <button
           type="button"
           onClick={() => setActiveTab('vente')}
           title={db.restaurant.name}
-          className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-[12px] text-[14px] font-extrabold text-white shadow-sm lg:mb-3 lg:flex"
-          style={{ backgroundColor: brand }}
+          aria-label={`Retour à la vente — ${db.restaurant.name}`}
+          className="hidden shrink-0 rounded-[12px] focus:outline-none focus:ring-2 focus:ring-[var(--brand)] lg:mb-3 lg:flex"
         >
-          {db.restaurant.logoText}
+          <PosBrandMark size="md" primaryColor={brand} />
         </button>
 
         <nav className="flex flex-1 flex-row items-center gap-1.5 lg:w-full lg:flex-col lg:gap-2">
@@ -549,12 +545,7 @@ export const PosApp: React.FC<PosAppProps> = ({
         {/* 5bis — Bandeau du haut toujours identique : nom resto à gauche, centre vide, statut + nom opérateur à droite */}
         <header className="sticky top-0 z-30 flex min-h-[60px] items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[14px] font-extrabold text-white lg:hidden"
-              style={{ backgroundColor: brand }}
-            >
-              {db.restaurant.logoText}
-            </div>
+            <PosBrandMark size="sm" primaryColor={brand} className="lg:hidden" />
             <h1 className="truncate text-[18px] font-extrabold text-[var(--text-primary)]">
               {db.restaurant.name}
             </h1>
@@ -663,19 +654,6 @@ export const PosApp: React.FC<PosAppProps> = ({
                   >
                     <QrCode className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                     <span>Lien client & QR</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onSwitchToClient();
-                    }}
-                    className="flex min-h-[48px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
-                  >
-                    <Smartphone className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-                    <span>Aperçu client</span>
                   </button>
                 </div>
               )}
@@ -1060,10 +1038,6 @@ export const PosApp: React.FC<PosAppProps> = ({
         onSyncNow={onSyncNow}
         onSignInGoogle={onSignInGoogle}
         onSignOutGoogle={onSignOutGoogle}
-        onOpenClientPreview={() => {
-          setShareOpen(false);
-          onSwitchToClient();
-        }}
         onClose={() => setShareOpen(false)}
       />
 

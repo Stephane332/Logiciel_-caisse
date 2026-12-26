@@ -363,7 +363,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-sm font-medium">
-                    Modèle USSD modifiable
+                    Code de paiement Orange Money (modifiable)
                   </label>
                   <input
                     type="text"

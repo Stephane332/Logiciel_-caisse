@@ -6,8 +6,8 @@ directories:
 files:
   - dist/**/*
   - electron/**/*
-  - public/pwa-512x512.png
-  - public/pwa-192x192.png
+  - public/pos-512x512.png
+  - public/pos-icon.svg
   - package.json
   - "!node_modules/**/*"
 extraMetadata:
@@ -22,7 +22,7 @@ win:
     - target: nsis
       arch:
         - x64
-  icon: public/pwa-512x512.png
+  icon: public/pos-512x512.png
   artifactName: Innova-Group-Setup-${version}.exe
 nsis:
   oneClick: false

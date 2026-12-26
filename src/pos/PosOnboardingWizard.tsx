@@ -24,6 +24,7 @@ import {
 } from '../services/media';
 import { InlineAlert } from '../components/StatusLabel';
 import { LegalPrivacyModal, type LegalTab } from '../components/LegalPrivacyModal';
+import { PosBrandMark } from '../components/BrandMarks';
 
 export interface OnboardingDraftDish {
   id: string;
@@ -49,7 +50,6 @@ interface PosOnboardingWizardProps {
   isInitialSetup?: boolean;
   onFinish: (payload: OnboardingFinishPayload) => void;
   onCancel?: () => void;
-  onSwitchToClient?: () => void;
 }
 
 const COLOR_SWATCHES = [
@@ -68,7 +68,6 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
   isInitialSetup = false,
   onFinish,
   onCancel,
-  onSwitchToClient,
 }) => {
   const needsManager = isInitialSetup && users.length === 0;
   const [step, setStep] = useState(0);
@@ -206,8 +205,6 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
     });
   };
 
-  const previewInitials = buildRestaurantInitials(name);
-
   return (
     <div className=" grid min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] lg:grid-cols-12 dark:text-[var(--text-primary)]">
       {/* Colonne gauche Obsidian : Configuration Terminal Caisse Pro */}
@@ -263,13 +260,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
               </span>
             </div>
             <div className="mt-4 flex items-center gap-3.5">
-              <motion.div
-                layout
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-base font-extrabold text-white shadow-lg"
-                style={{ backgroundColor: primaryColor }}
-              >
-                {previewInitials}
-              </motion.div>
+              <PosBrandMark size="md" primaryColor={primaryColor} />
               <div className="min-w-0">
                 <p className="truncate text-lg font-bold text-white">
                   {name.trim() || 'Innova Group'}
@@ -314,12 +305,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
         <div className="mx-auto w-full max-w-xl">
           {/* En-tête mobile sombre */}
           <div className=" mb-6 flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--text-primary)] p-4 text-white lg:hidden">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white"
-              style={{ backgroundColor: primaryColor }}
-            >
-              {previewInitials}
-            </div>
+            <PosBrandMark size="sm" primaryColor={primaryColor} />
             <div className="min-w-0">
               <p className="truncate text-base font-bold">
                 {name.trim() || 'Innova Group'}
@@ -347,15 +333,6 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                   className="min-h-[42px] rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)] dark:border-[var(--border-subtle)] dark:bg-[var(--surface-muted)] "
                 >
                   Fermer
-                </button>
-              )}
-              {onSwitchToClient && !onCancel && (
-                <button
-                  type="button"
-                  onClick={onSwitchToClient}
-                  className="min-h-[42px] rounded-xl border border-[var(--border-subtle)] bg-white px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)] whitespace-nowrap dark:border-[var(--border-subtle)] dark:bg-[var(--surface-muted)] "
-                >
-                  Aperçu client
                 </button>
               )}
             </div>
@@ -782,7 +759,7 @@ export const PosOnboardingWizard: React.FC<PosOnboardingWizardProps> = ({
                       htmlFor="wiz-ussd"
                       className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
                     >
-                      Modèle USSD (modifiable à tout moment)
+                      Code de paiement Orange Money (modifiable)
                     </label>
                     <input
                       id="wiz-ussd"

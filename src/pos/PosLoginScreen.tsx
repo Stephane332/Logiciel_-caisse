@@ -9,10 +9,10 @@ import {
   verifyStaffPinSecure,
   type PinLockoutState,
 } from '../core/auth';
-import { buildRestaurantInitials } from '../core/orders';
 import type { RestaurantConfig, StaffUser } from '../core/types';
 import { InlineAlert } from '../components/StatusLabel';
 import { LegalPrivacyModal, type LegalTab } from '../components/LegalPrivacyModal';
+import { PosBrandMark } from '../components/BrandMarks';
 
 const LOCKOUT_STORAGE_KEY = 'innova_pin_lockout_v1';
 
@@ -47,7 +47,6 @@ interface PosLoginScreenProps {
   inactivityLocked?: boolean;
   onMigratePinHash?: (userId: string, newHash: string) => void;
   onLogin: (user: StaffUser) => void;
-  onSwitchToClient: () => void;
 }
 
 export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
@@ -175,12 +174,7 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
         className="w-full max-w-sm rounded-[16px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-card sm:p-8"
       >
         <div className="flex flex-col items-center text-center">
-          <div
-            className="flex h-14 w-14 items-center justify-center rounded-[12px] text-[18px] font-extrabold text-white shadow-sm"
-            style={{ backgroundColor: brand }}
-          >
-            {restaurant.logoText || buildRestaurantInitials(restaurant.name)}
-          </div>
+          <PosBrandMark size="lg" primaryColor={brand} />
           <h1 className="mt-3 text-[24px] font-extrabold leading-tight text-[var(--text-primary)]">
             {restaurant.name}
           </h1>

@@ -141,6 +141,26 @@ export default function App() {
     const brandName = db.restaurant.name?.trim() || 'Innova Group';
     document.title =
       surface === 'client' ? `${brandName} — Commande client` : `${brandName} — Caisse`;
+
+    const iconHref = surface === 'pos' ? '/pos-icon.svg' : '/client-icon.svg';
+    const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (iconLink) {
+      iconLink.href = iconHref;
+    }
+    const appleIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    if (appleIconLink) {
+      appleIconLink.href = iconHref;
+    }
+    const appleTitle = document.querySelector<HTMLMetaElement>(
+      'meta[name="apple-mobile-web-app-title"]'
+    );
+    if (appleTitle) {
+      appleTitle.content = surface === 'pos' ? 'La Caisse' : brandName;
+    }
+    const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.content = surface === 'pos' ? '#1F1B16' : db.restaurant.primaryColor || '#E8590C';
+    }
   }, [
     db.restaurant.themeMode,
     db.restaurant.reducedMotion,
@@ -492,16 +512,6 @@ export default function App() {
                   otherDeviceLockedLabel={isLockedByOtherDevice ? writerLock?.label || 'TEL' : null}
                   onTakeWriterControl={handleTakeControl}
                   onDbChange={handleDbChange}
-                  onSwitchToClient={() => {
-                    const rid = dbRef.current.restaurant.restaurant_id;
-                    const targetUrl = rid
-                      ? `/?view=client&r=${encodeURIComponent(rid)}`
-                      : '/?view=client';
-                    if (typeof window !== 'undefined') {
-                      window.history.pushState({}, '', targetUrl);
-                    }
-                    setSurface('client');
-                  }}
                 />
               </Suspense>
             </motion.div>

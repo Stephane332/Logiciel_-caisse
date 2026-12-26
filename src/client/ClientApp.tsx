@@ -37,6 +37,7 @@ import { InlineAlert } from '../components/StatusLabel';
 import { EmptyState, StatusPill } from '../components/ui';
 import { OfflineIndicator, PWAInstallButton, useOnlineStatus } from '../components/PWAInstallButton';
 import { LegalPrivacyModal, type LegalTab } from '../components/LegalPrivacyModal';
+import { ClientBrandMark } from '../components/BrandMarks';
 import { ClientCheckoutFlow } from './ClientCheckoutFlow';
 import { ClientTrackingView } from './ClientTrackingView';
 
@@ -219,12 +220,7 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-3">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] text-[14px] font-extrabold text-white shadow-sm"
-              style={{ backgroundColor: brand }}
-            >
-              {db.restaurant.logoText || restaurantName.slice(0, 2).toUpperCase()}
-            </div>
+            <ClientBrandMark size="md" primaryColor={brand} />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="truncate text-[18px] font-extrabold leading-tight text-[var(--text-primary)]">

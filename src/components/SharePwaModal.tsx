@@ -6,7 +6,6 @@ import {
   Check,
   Cloud,
   Copy,
-  ExternalLink,
   Laptop,
   LogOut,
   QrCode,
@@ -30,7 +29,6 @@ interface SharePwaModalProps {
   onSyncNow?: () => void;
   onSignInGoogle?: () => void;
   onSignOutGoogle?: () => void;
-  onOpenClientPreview?: () => void;
   onClose: () => void;
 }
 
@@ -47,7 +45,6 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
   onSyncNow,
   onSignInGoogle,
   onSignOutGoogle,
-  onOpenClientPreview,
   onClose,
 }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -157,7 +154,7 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
               </button>
             </div>
 
-            <div className="space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
+            <div className="space-y-3 overflow-y-auto px-5 py-4 sm:px-6">
               {/* Statut synchro temps réel */}
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -256,16 +253,6 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
                       )}
                       <span>{copied ? 'Lien copié' : 'Copier le lien'}</span>
                     </button>
-                    {onOpenClientPreview && (
-                      <button
-                        type="button"
-                        onClick={onOpenClientPreview}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
-                      >
-                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                        <span>Ouvrir la boutique</span>
-                      </button>
-                    )}
                   </div>
                 </div>
               </div>

@@ -3,6 +3,8 @@ on:
   push:
     branches:
       - corrections-caisse
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -16,6 +18,19 @@ jobs:
         run: npm install --legacy-peer-deps --no-audit --no-fund
       - name: Compiler la boutique
         run: npm run build
+      - uses: actions/checkout@v4
+        with:
+          path: published
+      - name: Conserver la boutique compilée
+        shell: pwsh
+        working-directory: published
+        run: |
+          Copy-Item -Path ../dist -Destination ./dist -Recurse
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f dist
+          git commit -m "Compiled storefront 2.3.0"
+          git push origin HEAD:refs/heads/boutique-build-2.3.0
       - name: Installer les outils de compilation Windows
         run: npm install --no-save --legacy-peer-deps --no-audit --no-fund electron@33 electron-builder@25
       - name: Compiler la caisse

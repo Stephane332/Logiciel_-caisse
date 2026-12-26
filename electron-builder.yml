@@ -9,11 +9,10 @@ files:
   - public/pos-512x512.png
   - public/pos-icon.svg
   - package.json
-  - "!node_modules/**/*"
 extraMetadata:
   name: innova-group-pos
   productName: Innova Group
-  version: 2.0.0
+  version: 2.3.0
   description: Caisse hors ligne et gestion fast-food Innova Group
   author: Sawadogo Ange Stéphane <stephanesawdogo@gmail.com>
   main: electron/main.cjs
@@ -32,3 +31,9 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Innova Group Caisse
   deleteAppDataOnUninstall: false
+
+publish:
+  provider: github
+  owner: Stephane332
+  repo: Logiciel_-caisse
+  releaseType: release

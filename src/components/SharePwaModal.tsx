@@ -64,7 +64,10 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
     clientUrl.includes('127.0.0.1') || clientUrl.includes('localhost');
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !clientUrl) {
+      setQrDataUrl(null);
+      return;
+    }
     let active = true;
     QRCode.toDataURL(clientUrl, {
       width: 260,
@@ -237,11 +240,12 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
                     Lien de commande de ce restaurant
                   </p>
                   <div className="break-all rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2.5 font-mono-num text-[14px] text-[var(--text-primary)]">
-                    {clientUrl}
+                    {clientUrl || "Configurez l’adresse publique HTTPS de la boutique."}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={!clientUrl}
                       onClick={handleCopy}
                       className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 text-[14px] font-bold text-white transition active:scale-[0.98]"
                       style={{ backgroundColor: primaryColor }}
@@ -257,11 +261,11 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
                 </div>
               </div>
 
-              {isLocalOnly && (
+              {(!clientUrl || isLocalOnly) && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-[var(--status-warning)]/40 bg-[var(--status-warning)]/10 px-4 py-3 text-[14px] text-[var(--text-primary)]">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" aria-hidden="true" />
                   <span>
-                    Cette adresse fonctionne uniquement sur cet ordinateur. Saisissez ci-dessous l’adresse internet de votre boutique client pour que vos clients y accèdent depuis leur téléphone.
+                    Renseignez l’adresse HTTPS de la boutique publiée pour créer le lien et le QR code destinés aux clients.
                   </span>
                 </div>
               )}
@@ -276,7 +280,7 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
                     htmlFor="public-base-url-input"
                     className="block text-[14px] font-semibold text-[var(--text-primary)]"
                   >
-                    Adresse internet de votre boutique (optionnel)
+                    Adresse internet de votre boutique
                   </label>
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <input

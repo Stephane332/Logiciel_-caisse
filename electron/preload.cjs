@@ -10,4 +10,6 @@ contextBridge.exposeInMainWorld('innovaDesktop', {
   queueWhatsappSummary: (payload) => ipcRenderer.invoke('innova:queue-whatsapp', payload),
   // H5 — Vérifier les mises à jour disponibles (si electron-updater installé)
   checkForUpdates: () => ipcRenderer.invoke('innova:check-updates'),
+  downloadUpdate: () => ipcRenderer.invoke('innova:download-update'),
+  installUpdate: () => ipcRenderer.invoke('innova:install-update'),
 });

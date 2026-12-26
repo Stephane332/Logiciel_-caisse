@@ -86,18 +86,47 @@ function registerDesktopIpc() {
   });
 
   // H5 — Vérification de mise à jour sans perte (utilise electron-updater si présent)
-  ipcMain.handle('innova:check-updates', async () => {
-    if (saleInProgress) {
-      return { ok: false, reason: 'sale_in_progress' };
-    }
+  let updateState = { status: 'idle' };
+  let updater;
+  if (app.isPackaged) {
     try {
-      const { autoUpdater } = require('electron-updater');
-      autoUpdater.autoInstallOnAppQuit = false;
-      const result = await autoUpdater.checkForUpdates();
-      return { ok: true, updateInfo: result?.updateInfo?.version || null };
+      updater = require('electron-updater').autoUpdater;
+      updater.autoDownload = false;
+      updater.autoInstallOnAppQuit = false;
+      updater.on('update-available', info => { updateState = { status: 'available', version: info.version }; });
+      updater.on('update-not-available', () => { updateState = { status: 'current' }; });
+      updater.on('download-progress', progress => { updateState = { status: 'downloading', percent: Math.round(progress.percent) }; });
+      updater.on('update-downloaded', info => { updateState = { status: 'ready', version: info.version }; });
+      updater.on('error', () => { updateState = { status: 'error' }; });
     } catch {
-      return { ok: false, reason: 'updater_unavailable' };
+      updateState = { status: 'error' };
     }
+  }
+  ipcMain.handle('innova:check-updates', async () => {
+    if (!updater) return { status: 'unavailable' };
+    if (['ready', 'downloading', 'available'].includes(updateState.status)) return updateState;
+    try {
+      await updater.checkForUpdates();
+      return updateState;
+    } catch {
+      return { status: 'error' };
+    }
+  });
+  ipcMain.handle('innova:download-update', async () => {
+    if (!updater || updateState.status !== 'available') return updateState;
+    updateState = { status: 'downloading', percent: 0 };
+    try {
+      await updater.downloadUpdate();
+      return updateState;
+    } catch {
+      updateState = { status: 'error' };
+      return updateState;
+    }
+  });
+  ipcMain.handle('innova:install-update', () => {
+    if (!updater || updateState.status !== 'ready' || saleInProgress) return false;
+    updater.quitAndInstall(false, true);
+    return true;
   });
 }
 

@@ -88,14 +88,18 @@ function tsToIso(value: unknown): string {
 }
 
 export function buildPublicClientUrl(restaurantId: string, customBaseUrl?: string): string {
-  const defaultProdUrl = 'https://ais-pre-36mbvp5u2jq375gdztup7f-329604822379.europe-west2.run.app';
-  const base =
-    customBaseUrl && customBaseUrl.trim().startsWith('http')
-      ? customBaseUrl.trim().replace(/\/+$/, '')
-      : typeof window !== 'undefined' && !window.location.hostname.includes('127.0.0.1') && !window.location.hostname.includes('localhost')
-        ? window.location.origin
-        : defaultProdUrl;
-  return `${base}/?view=client&r=${encodeURIComponent(safeId(restaurantId))}`;
+  const candidate = customBaseUrl?.trim() || (
+    typeof window !== 'undefined' ? window.location.origin : ''
+  );
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== 'https:' || url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]') return '';
+    url.search = '';
+    url.hash = '';
+    return url.toString().replace(/\/+$/, '') + '/?view=client&r=' + encodeURIComponent(safeId(restaurantId));
+  } catch {
+    return '';
+  }
 }
 
 export function getRequestedRestaurantIdFromUrl(): string | null {
@@ -294,9 +298,18 @@ export async function syncRestaurantToCloud(
     }
 
     // Synchroniser les catégories & produits actifs par lot (max 400 opérations)
-    const batch = writeBatch(fsDb);
-    const cats = appDb.categories.slice(0, 60);
+    let batch = writeBatch(fsDb);
+    let operations = 0;
+    const flushBatch = async () => {
+      if (operations < 400) return;
+      await batch.commit();
+      batch = writeBatch(fsDb);
+      operations = 0;
+    };
+    const cats = appDb.categories;
     for (const c of cats) {
+      await flushBatch();
+      operations++;
       const catId = safeId(c.id);
       const catRef = doc(fsDb, 'restaurants', restaurantId, 'categories', catId);
       const catSnap = await getDoc(catRef);
@@ -320,8 +333,10 @@ export async function syncRestaurantToCloud(
       }
     }
 
-    const prods = appDb.products.slice(0, 120);
+    const prods = appDb.products;
     for (const p of prods) {
+      await flushBatch();
+      operations++;
       const prodId = safeId(p.id);
       const prodRef = doc(fsDb, 'restaurants', restaurantId, 'menu', prodId);
       const prodSnap = await getDoc(prodRef);
@@ -444,8 +459,7 @@ export async function fetchPublicRestaurantStorefront(
     const catsSnap = await getDocs(
       query(
         collection(fsDb, 'restaurants', restaurantId, 'categories'),
-        where('restaurantId', '==', restaurantId),
-        limit(60)
+        where('restaurantId', '==', restaurantId)
       )
     );
     const categories: Category[] = catsSnap.docs.map((cd) => {
@@ -462,8 +476,7 @@ export async function fetchPublicRestaurantStorefront(
     const menuSnap = await getDocs(
       query(
         collection(fsDb, 'restaurants', restaurantId, 'menu'),
-        where('restaurantId', '==', restaurantId),
-        limit(120)
+        where('restaurantId', '==', restaurantId)
       )
     );
     const products: Product[] = menuSnap.docs.map((pd) => {
@@ -611,8 +624,7 @@ export function subscribePublicRestaurantStorefront(
   const unsubCats = onSnapshot(
     query(
       collection(fsDb, 'restaurants', restaurantId, 'categories'),
-      where('restaurantId', '==', restaurantId),
-      limit(60)
+      where('restaurantId', '==', restaurantId)
     ),
     (catsSnap) => {
       const categories: Category[] = catsSnap.docs.map((cd) => {
@@ -637,8 +649,7 @@ export function subscribePublicRestaurantStorefront(
   const unsubMenu = onSnapshot(
     query(
       collection(fsDb, 'restaurants', restaurantId, 'menu'),
-      where('restaurantId', '==', restaurantId),
-      limit(120)
+      where('restaurantId', '==', restaurantId)
     ),
     (menuSnap) => {
       const products: Product[] = menuSnap.docs.map((pd) => {

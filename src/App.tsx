@@ -42,6 +42,7 @@ import { triggerServerPushEvent } from './services/pushClient';
 import { playIncomingOrderAlert } from './services/sound';
 import { ClientApp } from './client/ClientApp';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
+import { DesktopUpdateBanner } from './components/DesktopUpdateBanner';
 import { DigitalReceiptView } from './components/DigitalReceiptView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
@@ -498,33 +499,43 @@ export default function App() {
         })
       : '';
   const lastAutoSyncSigRef = useRef<string>('');
+  const cloudPublishQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     if (surface !== 'pos' || !authReady || !cloudUser?.emailVerified || !posRestaurantId) return;
-    if (!autoSyncSignature || autoSyncSignature === lastAutoSyncSigRef.current) return;
+    const signature = cloudUser.uid + ':' + posRestaurantId + ':' + autoSyncSignature;
+    if (!autoSyncSignature || signature === lastAutoSyncSigRef.current) return;
+    let cancelled = false;
+    let timer: number;
+    let retryDelay = 3000;
 
-    const timer = window.setTimeout(() => {
-      lastAutoSyncSigRef.current = autoSyncSignature;
-      void syncRestaurantToCloud(dbRef.current, cloudUser.uid)
-        .then((res) => {
-          if (res.ok) {
-            const syncedAt = new Date().toISOString();
-            handleDbChange((prev) => ({
-              ...prev,
-              restaurant: {
-                ...prev.restaurant,
-                cloudOwnerUid: cloudUser.uid,
-                cloudSyncedAt: syncedAt,
-              },
-            }));
+    const publish = () => {
+      cloudPublishQueue.current = cloudPublishQueue.current.catch(() => undefined).then(async () => {
+        if (cancelled) return;
+        try {
+          lastAutoSyncSigRef.current = "";
+          const result = await syncRestaurantToCloud(dbRef.current, cloudUser.uid);
+          if (cancelled) return;
+          if (!result.ok) throw new Error(result.reason || 'Publication impossible');
+          lastAutoSyncSigRef.current = signature;
+          const syncedAt = new Date().toISOString();
+          handleDbChange((prev) => ({
+            ...prev,
+            restaurant: { ...prev.restaurant, cloudOwnerUid: cloudUser.uid, cloudSyncedAt: syncedAt },
+          }));
+        } catch {
+          if (!cancelled) {
+            timer = window.setTimeout(publish, retryDelay);
+            retryDelay = Math.min(retryDelay * 2, 60000);
           }
-        })
-        .catch(() => {
-          // Non bloquant : réessaiera à la prochaine modification ou au clic manuel
-        });
-    }, 800);
-
-    return () => window.clearTimeout(timer);
+        }
+      });
+    };
+    timer = window.setTimeout(publish, 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [surface, authReady, cloudUser, posRestaurantId, autoSyncSignature, handleDbChange]);
 
   const isLockedByOtherDevice = Boolean(
@@ -574,7 +585,8 @@ export default function App() {
       const user = await signInWithGooglePopup();
       setCloudUser(user);
       setCloudSyncing(true);
-      await syncRestaurantToCloud(dbRef.current, user.uid);
+      const published = await syncRestaurantToCloud(dbRef.current, user.uid);
+      if (!published.ok) throw new Error(published.reason || "Publication impossible");
       handleDbChange((prev) => ({
         ...prev,
         restaurant: {
@@ -717,10 +729,10 @@ export default function App() {
   return (
     <ErrorBoundary>
       <MotionConfig reducedMotion={db.restaurant.reducedMotion ? 'always' : 'user'}>
-        <AppUpdateBanner
+        {isDesktopApp() ? <DesktopUpdateBanner onBeforeInstall={() => persistDatabase(dbRef.current, false)} /> : <AppUpdateBanner
           primaryColor={db.restaurant.primaryColor}
           onBeforeReload={() => persistDatabase(dbRef.current, false)}
-        />
+        />}
         <AnimatePresence mode="wait">
           {receiptSnapshot ? (
             <motion.div

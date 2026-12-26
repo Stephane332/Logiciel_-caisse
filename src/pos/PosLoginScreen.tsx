@@ -11,7 +11,6 @@ import {
 } from '../core/auth';
 import type { RestaurantConfig, StaffUser } from '../core/types';
 import { InlineAlert } from '../components/StatusLabel';
-import { LegalPrivacyModal, type LegalTab } from '../components/LegalPrivacyModal';
 import { PosBrandMark } from '../components/BrandMarks';
 
 const LOCKOUT_STORAGE_KEY = 'innova_pin_lockout_v1';
@@ -60,8 +59,6 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
-  const [legalOpen, setLegalOpen] = useState(false);
-  const [legalTab, setLegalTab] = useState<LegalTab>('privacy');
   const [lockout, setLockout] = useState<PinLockoutState>(() => loadLockoutState());
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -144,7 +141,6 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (legalOpen) return;
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
         pushDigit(e.key);
@@ -160,7 +156,7 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [legalOpen, users, restaurant.restaurant_id, verifying, lockout, nowMs]);
+  }, [users, restaurant.restaurant_id, verifying, lockout, nowMs]);
 
   const brand = restaurant.primaryColor || 'var(--brand)';
 
@@ -171,11 +167,11 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2 }}
-        className="w-full max-w-sm rounded-[16px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-card sm:p-8"
+        className="w-full max-w-sm rounded-[18px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-elevated sm:p-8"
       >
         <div className="flex flex-col items-center text-center">
           <PosBrandMark size="lg" primaryColor={brand} />
-          <h1 className="mt-3 text-[24px] font-extrabold leading-tight text-[var(--text-primary)]">
+          <h1 className="font-display mt-3.5 text-[24px] font-bold leading-tight tracking-tight text-[var(--text-primary)]">
             {restaurant.name}
           </h1>
         </div>
@@ -269,38 +265,6 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
           </div>
         </div>
       </motion.div>
-
-      <div className="mt-6 flex items-center gap-4 text-[14px] text-[var(--text-secondary)]">
-        <button
-          type="button"
-          onClick={() => {
-            setLegalTab('privacy');
-            setLegalOpen(true);
-          }}
-          className="underline hover:text-[var(--text-primary)]"
-        >
-          Confidentialité
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setLegalTab('terms');
-            setLegalOpen(true);
-          }}
-          className="underline hover:text-[var(--text-primary)]"
-        >
-          Mentions légales
-        </button>
-      </div>
-
-      <LegalPrivacyModal
-        open={legalOpen}
-        initialTab={legalTab}
-        restaurantName={restaurant.name}
-        restaurantPhone={restaurant.phone}
-        primaryColor={restaurant.primaryColor || '#E8590C'}
-        onClose={() => setLegalOpen(false)}
-      />
     </div>
   );
 };

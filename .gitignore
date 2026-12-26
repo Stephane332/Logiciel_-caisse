@@ -9,3 +9,4 @@ coverage/
 dev-dist/
 public/assets/aistudio/
 release/
+.data/

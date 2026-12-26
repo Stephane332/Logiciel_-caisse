@@ -12,11 +12,13 @@
   --border-subtle: #E2D9CE;
   --text-primary: #1F1B16;
   --text-secondary: #5C544B; /* Contraste >= 4.5:1 sur #FAF8F5 et #FFFFFF */
+  --ink-inverse: #FFFFFF;
   --status-success: #1F7A33;
   --status-warning: #9A5B00;
   --status-danger: #B91C1C;
-  --radius-card: 12px;
+  --radius-card: 14px;
   --space-grid: 4px;
+  --font-display: 'Fraunces', Georgia, serif;
 }
 
 .dark {
@@ -26,6 +28,7 @@
   --border-subtle: #3D352B;
   --text-primary: #F5F1EB;
   --text-secondary: #C4BBB0; /* Contraste >= 4.5:1 sur #16130F et #211D17 */
+  --ink-inverse: #16130F;
   --status-success: #6EE787;
   --status-warning: #FCD34D;
   --status-danger: #FCA5A5;
@@ -40,6 +43,11 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
   .font-mono-num {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
@@ -47,6 +55,11 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
   }
 
   .reduced-motion *,
@@ -126,8 +139,33 @@
 }
 
 .shadow-card {
-  box-shadow: 0 1px 2px rgba(31, 27, 22, 0.04), 0 6px 18px -14px rgba(31, 27, 22, 0.16);
+  box-shadow: 0 1px 2px rgba(31, 27, 22, 0.04), 0 6px 18px -14px rgba(31, 27, 22, 0.14);
 }
 .dark .shadow-card {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 22px -14px rgba(0, 0, 0, 0.6);
 }
+
+.shadow-elevated {
+  box-shadow: 0 12px 32px -16px rgba(23, 20, 15, 0.28), 0 2px 6px rgba(23, 20, 15, 0.06);
+}
+.dark .shadow-elevated {
+  box-shadow: 0 16px 38px -16px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes toastDrain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.animate-toast-drain {
+  transform-origin: left center;
+  animation: toastDrain var(--toast-ms, 3600ms) linear forwards;
+}
+

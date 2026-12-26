@@ -1,8 +1,15 @@
-// Gestion de la journée, solde espèces théorique, écart de caisse, résumé et tableaux de bord.
+// Gestion de la journée, solde espèces théorique, écart de caisse, commission, résumé et tableaux de bord.
 // Règle stricte : le solde (ventes - dépenses) n'est JAMAIS appelé "bénéfice".
 
+import { getDayCommissionStatus } from './commission';
 import { formatFcfa } from './money';
-import type { DailySession, Expense, Order, RestaurantConfig } from './types';
+import type {
+  CommissionSettlement,
+  DailySession,
+  Expense,
+  Order,
+  RestaurantConfig,
+} from './types';
 
 export function findOpenPreviousDay(
   sessions: DailySession[],
@@ -14,9 +21,15 @@ export function findOpenPreviousDay(
 export function computeExpectedCash(
   openingFloat: number,
   cashSales: number,
-  cashExpenses: number
+  cashExpenses: number,
+  cashCommissionsPaid = 0
 ): number {
-  return Math.round(openingFloat) + Math.round(cashSales) - Math.round(cashExpenses);
+  return (
+    Math.round(openingFloat) +
+    Math.round(cashSales) -
+    Math.round(cashExpenses) -
+    Math.round(cashCommissionsPaid)
+  );
 }
 
 export interface DaySummaryMetrics {
@@ -37,6 +50,15 @@ export interface DaySummaryMetrics {
   expensesOrangeMoney: number;
   expensesTotal: number;
   dayBalance: number; // solde du jour (ventes - dépenses, jamais appelé bénéfice)
+  commissionEnabled: boolean;
+  commissionRatePercent: number;
+  commissionExpected: number;
+  commissionPaid: number;
+  commissionCashPaid: number;
+  commissionOmPaid: number;
+  commissionRemaining: number;
+  commissionSettled: boolean;
+  netAfterExpensesAndCommission: number; // net disponible après dépenses & commission
   averageBasket: number;
   expectedCash: number;
   openingFloat: number;
@@ -50,7 +72,12 @@ export function computeDaySummary(
   dayKey: string,
   orders: Order[],
   expenses: Expense[],
-  session?: DailySession
+  session?: DailySession,
+  commissions: CommissionSettlement[] = [],
+  commissionConfig: Pick<RestaurantConfig, 'commissionEnabled' | 'commissionRatePercent'> = {
+    commissionEnabled: true,
+    commissionRatePercent: 5,
+  }
 ): DaySummaryMetrics {
   const dayOrders = orders.filter((o) => o.dayKey === dayKey);
   const validOrders = dayOrders.filter(
@@ -104,7 +131,7 @@ export function computeDaySummary(
       productMap.set(line.productName, existing);
     }
 
-    const hour = new Date(order.createdAt).getHours();
+    const hour = new Date(order.createdAt).getUTCHours();
     const hBucket = hourMap.get(hour) || { count: 0, revenue: 0 };
     hBucket.count += 1;
     hBucket.revenue += orderGross;
@@ -122,9 +149,24 @@ export function computeDaySummary(
 
   const grossTotal = revenue + deliveryFeesTotal;
   const dayBalance = grossTotal - expensesTotal;
+
+  const commStatus = getDayCommissionStatus(
+    dayKey,
+    grossTotal,
+    validOrders.length,
+    commissions,
+    commissionConfig
+  );
+  const netAfterExpensesAndCommission = dayBalance - commStatus.paidAmount;
+
   const averageBasket = validOrders.length > 0 ? Math.round(grossTotal / validOrders.length) : 0;
   const openingFloat = session?.openingFloat ?? 0;
-  const expectedCash = computeExpectedCash(openingFloat, cashSales, expensesCash);
+  const expectedCash = computeExpectedCash(
+    openingFloat,
+    cashSales,
+    expensesCash,
+    commStatus.cashPaidAmount
+  );
   const cashGap = session?.countedCash != null ? session.countedCash - expectedCash : undefined;
 
   const topProducts = Array.from(productMap.values())
@@ -158,6 +200,15 @@ export function computeDaySummary(
     expensesOrangeMoney,
     expensesTotal,
     dayBalance,
+    commissionEnabled: commStatus.enabled,
+    commissionRatePercent: commStatus.ratePercent,
+    commissionExpected: commStatus.expectedAmount,
+    commissionPaid: commStatus.paidAmount,
+    commissionCashPaid: commStatus.cashPaidAmount,
+    commissionOmPaid: commStatus.orangeMoneyPaidAmount,
+    commissionRemaining: commStatus.remainingAmount,
+    commissionSettled: commStatus.isSettled,
+    netAfterExpensesAndCommission,
     averageBasket,
     expectedCash,
     openingFloat,
@@ -253,7 +304,7 @@ export function computeCashierOwnMetrics(
 
 export function buildWhatsappDailySummary(
   summary: DaySummaryMetrics,
-  config: Pick<RestaurantConfig, 'name' | 'whatsappOwnerNumber'>
+  config: Pick<RestaurantConfig, 'name' | 'whatsappOwnerNumber' | 'commissionRecipientName'>
 ): { text: string; url: string } {
   const topLines =
     summary.topProducts.length > 0
@@ -268,6 +319,10 @@ export function buildWhatsappDailySummary(
       ? `Écart de caisse : ${formatFcfa(summary.cashGap)}`
       : 'Écart de caisse : non clôturé';
 
+  const commissionLine = summary.commissionEnabled
+    ? `Commission ${config.commissionRecipientName || 'plateforme'} (${summary.commissionRatePercent}%) : ${formatFcfa(summary.commissionPaid)} réglés / ${formatFcfa(summary.commissionExpected)} attendus${summary.commissionRemaining > 0 ? ` (reste ${formatFcfa(summary.commissionRemaining)})` : ' · Soldée'}`
+    : 'Commission plateforme : désactivée';
+
   const text = [
     `Résumé du ${summary.dayKey} — ${config.name}`,
     `Ventes : ${summary.salesCount} (annulées : ${summary.cancelledCount})`,
@@ -279,6 +334,8 @@ export function buildWhatsappDailySummary(
     `Application : ${summary.appSalesCount} (${formatFcfa(summary.appSalesTotal)})`,
     `Dépenses : ${formatFcfa(summary.expensesTotal)}`,
     `Solde du jour (ventes - dépenses) : ${formatFcfa(summary.dayBalance)}`,
+    commissionLine,
+    `Net après dépenses & commission : ${formatFcfa(summary.netAfterExpensesAndCommission)}`,
     `Panier moyen : ${formatFcfa(summary.averageBasket)}`,
     gapLine,
     `Top produits :\n${topLines}`,

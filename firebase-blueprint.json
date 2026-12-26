@@ -573,6 +573,95 @@
         }
       },
       "required": ["id", "restaurantId", "dayKey", "status", "openingFloat", "openedBy", "createdAt", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Mouvement de stock immuable (initial, réapprovisionnement, vente, annulation, correction).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "restaurantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["initial", "restock", "sale", "cancellation", "correction"] },
+        "quantityDelta": { "type": "number" },
+        "note": { "type": "string", "maxLength": 200 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "restaurantId", "productId", "type", "quantityDelta", "createdAt"]
+    },
+    "CustomerCredit": {
+      "title": "CustomerCredit",
+      "description": "Mouvement d’avoir client suite à une annulation ou une utilisation sur commande.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "restaurantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerDeviceId": { "type": "string", "maxLength": 128 },
+        "customerPhone": { "type": "string", "maxLength": 30 },
+        "amountDelta": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 200 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "restaurantId", "customerDeviceId", "amountDelta", "reason", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Entrée immuable du journal d’audit de la caisse.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "restaurantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "details": { "type": "string", "maxLength": 400 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "restaurantId", "action", "details", "createdAt"]
+    },
+    "ServerAlert": {
+      "title": "ServerAlert",
+      "description": "Alerte générée côté serveur (lecture réservée au gérant, écriture bloquée côté client).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "restaurantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "ticketNumber": { "type": "string", "maxLength": 24 },
+        "message": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "restaurantId", "message", "createdAt"]
+    },
+    "CommissionSettlement": {
+      "title": "CommissionSettlement",
+      "description": "Versement quotidien de commission reversé par la caisse au fournisseur (accès propriétaire/admin uniquement).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "restaurantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dayKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "salesBaseAmount": { "type": "number" },
+        "ratePercent": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "orderCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["paid"] },
+        "paymentMethod": { "type": "string", "enum": ["orange_money", "especes"] },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "recipientPhone": { "type": "string", "maxLength": 30 },
+        "reference": { "type": "string", "maxLength": 60 },
+        "paidBy": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "restaurantId", "dayKey", "salesBaseAmount", "ratePercent",
+        "commissionAmount", "orderCount", "status", "paymentMethod",
+        "recipientName", "paidBy", "paidAt", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -606,7 +695,27 @@
     },
     "/restaurants/{restaurantId}/sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/DailySession" },
-      "description": "Ouvertures et clôtures journalières verrouillées après fermeture."
+      "description": "Ouvertures et clôtures journalières avec réouverture autorisée au gérant."
+    },
+    "/restaurants/{restaurantId}/stockMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Historique des mouvements de stock du restaurant."
+    },
+    "/restaurants/{restaurantId}/credits/{creditId}": {
+      "schema": { "$ref": "#/entities/CustomerCredit" },
+      "description": "Avoirs clients enregistrés."
+    },
+    "/restaurants/{restaurantId}/commissions/{commissionId}": {
+      "schema": { "$ref": "#/entities/CommissionSettlement" },
+      "description": "Registre immuable des versements de commission effectués chaque soir."
+    },
+    "/restaurants/{restaurantId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Journal d’audit immuable des opérations."
+    },
+    "/restaurants/{restaurantId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ServerAlert" },
+      "description": "Alertes automatisées écrites exclusivement par Cloud Functions."
     }
   }
 }

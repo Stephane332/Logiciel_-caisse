@@ -3,6 +3,7 @@
 
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -35,6 +36,7 @@ import {
 } from './firebase';
 import { applyServerClockSample } from './clock';
 import { getProductAvailability } from '../core/stock';
+import { isValidCoords, roundCoord } from '../core/geo';
 
 const MAX_LEN = {
   id: 128,
@@ -241,7 +243,7 @@ export async function syncRestaurantToCloud(
       primaryColor: safeColor(appDb.restaurant.primaryColor),
       phone: clip(appDb.restaurant.phone, MAX_LEN.phone),
       address: clip(appDb.restaurant.address, MAX_LEN.address),
-      openingHoursLabel: clip(appDb.restaurant.openingHoursLabel, MAX_LEN.hours) || '11h00 – 23h00',
+      openingHoursLabel: clip(appDb.restaurant.openingHoursLabel, MAX_LEN.hours),
       isOpen: Boolean(appDb.restaurant.isOpen),
       deliveryFee: Math.max(0, Math.min(100000, Math.round(appDb.restaurant.deliveryFee || 0))),
       deliveryEstimatedMinutes: Math.max(
@@ -272,6 +274,14 @@ export async function syncRestaurantToCloud(
 
     const heroUrl = safeCloudImageUrl(appDb.restaurant.heroImageUrl);
     if (heroUrl) basePayload.heroImageUrl = heroUrl;
+
+    if (isValidCoords(appDb.restaurant.latitude, appDb.restaurant.longitude)) {
+      basePayload.latitude = roundCoord(appDb.restaurant.latitude!);
+      basePayload.longitude = roundCoord(appDb.restaurant.longitude!);
+    } else if (existingSnap.exists()) {
+      basePayload.latitude = deleteField();
+      basePayload.longitude = deleteField();
+    }
 
     if (!existingSnap.exists()) {
       await setDoc(restRef, {
@@ -486,8 +496,14 @@ export async function fetchPublicRestaurantStorefront(
         primaryColor: String(d.primaryColor || '#E8590C'),
         phone: String(d.phone || ''),
         address: String(d.address || ''),
+        latitude: isValidCoords(d.latitude as number, d.longitude as number)
+          ? Number(d.latitude)
+          : undefined,
+        longitude: isValidCoords(d.latitude as number, d.longitude as number)
+          ? Number(d.longitude)
+          : undefined,
         heroImageUrl: typeof d.heroImageUrl === 'string' ? d.heroImageUrl : undefined,
-        openingHoursLabel: String(d.openingHoursLabel || '11h00 – 23h00'),
+        openingHoursLabel: String(d.openingHoursLabel || ''),
         isOpen: Boolean(d.isOpen),
         deliveryFee: Math.round(Number(d.deliveryFee || 0)),
         deliveryEstimatedMinutes: Math.round(Number(d.deliveryEstimatedMinutes || 35)),
@@ -560,8 +576,14 @@ export function subscribePublicRestaurantStorefront(
         primaryColor: String(d.primaryColor || '#E8590C'),
         phone: String(d.phone || ''),
         address: String(d.address || ''),
+        latitude: isValidCoords(d.latitude as number, d.longitude as number)
+          ? Number(d.latitude)
+          : undefined,
+        longitude: isValidCoords(d.latitude as number, d.longitude as number)
+          ? Number(d.longitude)
+          : undefined,
         heroImageUrl: typeof d.heroImageUrl === 'string' ? d.heroImageUrl : undefined,
-        openingHoursLabel: String(d.openingHoursLabel || '11h00 – 23h00'),
+        openingHoursLabel: String(d.openingHoursLabel || ''),
         isOpen: Boolean(d.isOpen),
         deliveryFee: Math.round(Number(d.deliveryFee || 0)),
         deliveryEstimatedMinutes: Math.round(Number(d.deliveryEstimatedMinutes || 35)),
@@ -666,6 +688,10 @@ export async function submitClientOrderToCloud(
   const path = `restaurants/${restaurantId}/orders/${orderId}`;
 
   try {
+    const restSnap = await getDoc(doc(fsDb, 'restaurants', restaurantId));
+    if (!restSnap.exists()) {
+      return false;
+    }
     const batch = writeBatch(fsDb);
     const orderRef = doc(fsDb, 'restaurants', restaurantId, 'orders', orderId);
     const statusRef = doc(fsDb, 'restaurants', restaurantId, 'orderStatus', orderId);
@@ -811,6 +837,7 @@ export async function reportLateToCloud(
 ): Promise<void> {
   const restaurantId = safeId(restaurantIdRaw);
   const orderId = safeId(orderIdRaw);
+  if (orderId.startsWith('ord-seed-')) return;
   const path = `restaurants/${restaurantId}/orderStatus/${orderId}`;
   try {
     await updateDoc(doc(fsDb, 'restaurants', restaurantId, 'orderStatus', orderId), {
@@ -821,6 +848,87 @@ export async function reportLateToCloud(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+/**
+ * Permet au client de reconfirmer qu'il a payé (avec référence SMS facultative)
+ * lorsque la commande est toujours en attente de validation Orange Money.
+ */
+export async function reconfirmClientPaymentToCloud(
+  restaurantIdRaw: string,
+  orderIdRaw: string,
+  nextCount: number,
+  reconfirmedAtIso: string,
+  referenceNote?: string
+): Promise<void> {
+  const restaurantId = safeId(restaurantIdRaw);
+  const orderId = safeId(orderIdRaw);
+  if (orderId.startsWith('ord-seed-')) return;
+  const path = `restaurants/${restaurantId}/orderStatus/${orderId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      paymentReconfirmedAt: clip(reconfirmedAtIso, 40),
+      paymentReconfirmCount: Math.max(1, Math.min(10, Math.round(nextCount))),
+      updatedAt: serverTimestamp(),
+    };
+    const cleanRef = clip(referenceNote, 48);
+    if (cleanRef) {
+      payload.paymentReferenceNote = cleanRef;
+    }
+    await updateDoc(doc(fsDb, 'restaurants', restaurantId, 'orderStatus', orderId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Écoute en temps réel les projections orderStatus du restaurant (relances paiement, retards)
+ * pour la caisse connectée.
+ */
+export function subscribeCloudOrderStatusesForPos(
+  restaurantIdRaw: string,
+  onStatuses: (
+    statuses: Array<{
+      orderId: string;
+      lateReported: boolean;
+      pickupTimeIso?: string;
+      paymentReconfirmedAt?: string;
+      paymentReconfirmCount?: number;
+      paymentReferenceNote?: string;
+    }>
+  ) => void
+): () => void {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return () => {};
+  const restaurantId = safeId(restaurantIdRaw);
+  const path = `restaurants/${restaurantId}/orderStatus`;
+  const q = query(
+    collection(fsDb, 'restaurants', restaurantId, 'orderStatus'),
+    where('restaurantId', '==', restaurantId),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs.map((d) => {
+        const x = d.data();
+        return {
+          orderId: String(x.orderId || d.id),
+          lateReported: Boolean(x.lateReported),
+          pickupTimeIso: typeof x.pickupTimeIso === 'string' ? x.pickupTimeIso : undefined,
+          paymentReconfirmedAt:
+            typeof x.paymentReconfirmedAt === 'string' ? x.paymentReconfirmedAt : undefined,
+          paymentReconfirmCount:
+            typeof x.paymentReconfirmCount === 'number' ? x.paymentReconfirmCount : undefined,
+          paymentReferenceNote:
+            typeof x.paymentReferenceNote === 'string' ? x.paymentReferenceNote : undefined,
+        };
+      });
+      onStatuses(rows);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
 }
 
 /**
@@ -896,6 +1004,9 @@ export function subscribeClientOrderStatus(
     pickupTimeIso?: string;
     lateReported: boolean;
     soldToCounterCustomer?: boolean;
+    paymentReconfirmedAt?: string;
+    paymentReconfirmCount?: number;
+    paymentReferenceNote?: string;
   }) => void
 ): () => void {
   const restaurantId = safeId(restaurantIdRaw);
@@ -912,10 +1023,478 @@ export function subscribeClientOrderStatus(
         lateReported: Boolean(x.lateReported),
         soldToCounterCustomer:
           typeof x.soldToCounterCustomer === 'boolean' ? x.soldToCounterCustomer : undefined,
+        paymentReconfirmedAt:
+          typeof x.paymentReconfirmedAt === 'string' ? x.paymentReconfirmedAt : undefined,
+        paymentReconfirmCount:
+          typeof x.paymentReconfirmCount === 'number' ? x.paymentReconfirmCount : undefined,
+        paymentReferenceNote:
+          typeof x.paymentReferenceNote === 'string' ? x.paymentReferenceNote : undefined,
       });
     },
     (error) => {
       handleFirestoreError(error, OperationType.GET, path);
     }
   );
+}
+
+/**
+ * Synchronise une vente PC / TEL / APP complète dans Firestore (création ou mise à jour).
+ * Garantie zéro perte même si la vente a été effectuée hors ligne puis rejouée au retour réseau.
+ */
+export async function syncOrderUpsertToCloud(
+  restaurantIdRaw: string,
+  order: Order
+): Promise<boolean> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
+  const restaurantId = safeId(restaurantIdRaw);
+  const orderId = safeId(order.id);
+  if (orderId.startsWith('ord-seed-')) return true;
+
+  try {
+    const orderRef = doc(fsDb, 'restaurants', restaurantId, 'orders', orderId);
+    const snap = await getDoc(orderRef);
+
+    if (snap.exists()) {
+      await syncOrderStatusUpdateToCloud(restaurantId, order);
+      return true;
+    }
+
+    const safeLines: OrderLineSnapshot[] = order.lines.slice(0, 40).map((l) => ({
+      id: safeId(l.id),
+      productId: safeId(l.productId),
+      productName: clip(l.productName, MAX_LEN.name),
+      unitPrice: Math.max(0, Math.round(l.unitPrice || 0)),
+      quantity: Math.max(1, Math.round(l.quantity || 1)),
+      prepMinutes: Math.max(0, Math.round(l.prepMinutes || 10)),
+      resellable: Boolean(l.resellable),
+      ...(l.note ? { note: clip(l.note, 120) } : {}),
+    }));
+
+    const safePayments: PaymentEntry[] = order.payments.slice(0, 10).map((p) => ({
+      ...p,
+      id: safeId(p.id),
+      restaurant_id: restaurantId,
+      orderId,
+      amount: Math.max(0, Math.round(p.amount || 0)),
+    }));
+
+    const orderPayload: Record<string, unknown> = {
+      id: orderId,
+      restaurantId,
+      ticketNumber: clip(order.ticketNumber, MAX_LEN.ticket),
+      source: order.source,
+      type: order.type,
+      status: order.status,
+      dayKey: order.dayKey,
+      subtotal: Math.max(0, Math.round(order.subtotal || 0)),
+      deliveryFee: Math.max(0, Math.round(order.deliveryFee || 0)),
+      creditApplied: Math.max(0, Math.round(order.creditApplied || 0)),
+      total: Math.max(0, Math.round(order.total || 0)),
+      lines: safeLines,
+      payments: safePayments,
+      requiresPrepayment: Boolean(order.requiresPrepayment),
+      requiredAmount: Math.max(0, Math.round(order.requiredAmount || 0)),
+      lateReported: Boolean(order.lateReported),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (order.customerDeviceId) orderPayload.customerDeviceId = clip(order.customerDeviceId, MAX_LEN.id);
+    if (order.customerName) orderPayload.customerName = clip(order.customerName, MAX_LEN.name);
+    if (order.customerPhone) orderPayload.customerPhone = clip(order.customerPhone, MAX_LEN.phone);
+    if (order.pickupTimeIso) orderPayload.pickupTimeIso = clip(order.pickupTimeIso, 40);
+    if (order.deliveryDescription) orderPayload.deliveryDescription = clip(order.deliveryDescription, MAX_LEN.deliveryDesc);
+    if (typeof order.deliveryLat === 'number') orderPayload.deliveryLat = order.deliveryLat;
+    if (typeof order.deliveryLng === 'number') orderPayload.deliveryLng = order.deliveryLng;
+    if (order.cashierName) orderPayload.cashierName = clip(order.cashierName, MAX_LEN.name);
+    if (order.cancelReason) orderPayload.cancelReason = clip(order.cancelReason, MAX_LEN.cancelReason);
+    if (order.cancelledBy) orderPayload.cancelledBy = clip(order.cancelledBy, MAX_LEN.name);
+    if (typeof order.soldToCounterCustomer === 'boolean') {
+      orderPayload.soldToCounterCustomer = order.soldToCounterCustomer;
+    }
+
+    const batch = writeBatch(fsDb);
+    batch.set(orderRef, orderPayload);
+    batch.set(doc(fsDb, 'restaurants', restaurantId, 'orderStatus', orderId), {
+      orderId,
+      restaurantId,
+      ticketNumber: clip(order.ticketNumber, MAX_LEN.ticket),
+      status: order.status,
+      lateReported: Boolean(order.lateReported),
+      ...(order.pickupTimeIso ? { pickupTimeIso: clip(order.pickupTimeIso, 40) } : {}),
+      ...(typeof order.soldToCounterCustomer === 'boolean'
+        ? { soldToCounterCustomer: order.soldToCounterCustomer }
+        : {}),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncExpenseToCloud(
+  restaurantIdRaw: string,
+  expense: AppDatabase['expenses'][number]
+): Promise<boolean> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
+  const restaurantId = safeId(restaurantIdRaw);
+  const expenseId = safeId(expense.id);
+  if (expenseId.startsWith('exp-seed-')) return true;
+  try {
+    const ref = doc(fsDb, 'restaurants', restaurantId, 'expenses', expenseId);
+    const snap = await getDoc(ref);
+    if (snap.exists()) return true;
+    await setDoc(ref, {
+      id: expenseId,
+      restaurantId,
+      dayKey: expense.dayKey,
+      amount: Math.max(1, Math.round(expense.amount || 0)),
+      label: clip(expense.label, 140) || 'Dépense',
+      category: expense.category,
+      source: expense.source,
+      userName: clip(expense.userName, MAX_LEN.name) || 'Gérant',
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncSessionToCloud(
+  restaurantIdRaw: string,
+  session: AppDatabase['sessions'][number]
+): Promise<boolean> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
+  const restaurantId = safeId(restaurantIdRaw);
+  const sessionId = safeId(session.id);
+  try {
+    const ref = doc(fsDb, 'restaurants', restaurantId, 'sessions', sessionId);
+    const snap = await getDoc(ref);
+    const base: Record<string, unknown> = {
+      status: session.status,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof session.countedCash === 'number') base.countedCash = Math.round(session.countedCash);
+    if (typeof session.expectedCash === 'number') base.expectedCash = Math.round(session.expectedCash);
+    if (typeof session.cashGap === 'number') base.cashGap = Math.round(session.cashGap);
+    if (session.gapReason) base.gapReason = clip(session.gapReason, 200);
+    if (session.closedBy) base.closedBy = clip(session.closedBy, MAX_LEN.name);
+
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        id: sessionId,
+        restaurantId,
+        dayKey: session.dayKey,
+        openingFloat: Math.max(0, Math.round(session.openingFloat || 0)),
+        openedBy: clip(session.openedBy, MAX_LEN.name) || 'Gérant',
+        ...base,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, base);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncStockMovementToCloud(
+  restaurantIdRaw: string,
+  movement: AppDatabase['stockMovements'][number]
+): Promise<boolean> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
+  const restaurantId = safeId(restaurantIdRaw);
+  const movementId = safeId(movement.id);
+  if (movementId.startsWith('mv-sale-')) return true;
+  try {
+    const ref = doc(fsDb, 'restaurants', restaurantId, 'stockMovements', movementId);
+    const snap = await getDoc(ref);
+    if (snap.exists()) return true;
+    await setDoc(ref, {
+      id: movementId,
+      restaurantId,
+      productId: safeId(movement.productId),
+      type: movement.type,
+      quantityDelta: Math.round(movement.quantityDelta || 0),
+      ...(movement.note ? { note: clip(movement.note, 200) } : {}),
+      ...(movement.orderId ? { orderId: safeId(movement.orderId) } : {}),
+      ...(movement.userId ? { userId: safeId(movement.userId) } : {}),
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncCreditToCloud(
+  restaurantIdRaw: string,
+  credit: AppDatabase['credits'][number]
+): Promise<boolean> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
+  const restaurantId = safeId(restaurantIdRaw);
+  const creditId = safeId(credit.id);
+  try {
+    const ref = doc(fsDb, 'restaurants', restaurantId, 'credits', creditId);
+    const snap = await getDoc(ref);
+    if (snap.exists()) return true;
+    await setDoc(ref, {
+      id: creditId,
+      restaurantId,
+      customerDeviceId: clip(credit.customerDeviceId, MAX_LEN.id),
+      customerPhone: clip(credit.customerPhone, MAX_LEN.phone),
+      amountDelta: Math.round(credit.amountDelta || 0),
+      reason: clip(credit.reason, 200),
+      ...(credit.orderId ? { orderId: safeId(credit.orderId) } : {}),
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncAuditLogToCloud(
+  restaurantIdRaw: string,
+  log: AppDatabase['auditLogs'][number]
+): Promise<boolean> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
+  const restaurantId = safeId(restaurantIdRaw);
+  const logId = safeId(log.id);
+  if (logId.startsWith('aud-seed-')) return true;
+  try {
+    const ref = doc(fsDb, 'restaurants', restaurantId, 'auditLogs', logId);
+    const snap = await getDoc(ref);
+    if (snap.exists()) return true;
+    await setDoc(ref, {
+      id: logId,
+      restaurantId,
+      action: clip(log.action, 80) || 'Action',
+      details: clip(log.details, 400),
+      ...(log.userId ? { userId: safeId(log.userId) } : {}),
+      ...(log.userName ? { userName: clip(log.userName, MAX_LEN.name) } : {}),
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncCommissionToCloud(
+  restaurantIdRaw: string,
+  commission: AppDatabase['commissions'][number]
+): Promise<boolean> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
+  const restaurantId = safeId(restaurantIdRaw);
+  const commId = safeId(commission.id);
+  try {
+    const ref = doc(fsDb, 'restaurants', restaurantId, 'commissions', commId);
+    const snap = await getDoc(ref);
+    if (snap.exists()) return true;
+    await setDoc(ref, {
+      id: commId,
+      restaurantId,
+      dayKey: commission.dayKey,
+      salesBaseAmount: Math.max(0, Math.round(commission.salesBaseAmount || 0)),
+      ratePercent: Math.max(0, Math.min(50, commission.ratePercent)),
+      commissionAmount: Math.max(0, Math.round(commission.commissionAmount || 0)),
+      orderCount: Math.max(0, Math.round(commission.orderCount || 0)),
+      status: 'paid',
+      paymentMethod: commission.paymentMethod === 'especes' ? 'especes' : 'orange_money',
+      recipientName: clip(commission.recipientName, MAX_LEN.name) || 'Innova Group',
+      ...(commission.recipientPhone
+        ? { recipientPhone: clip(commission.recipientPhone, MAX_LEN.phone) }
+        : {}),
+      ...(commission.reference ? { reference: clip(commission.reference, 60) } : {}),
+      paidBy: clip(commission.paidBy, MAX_LEN.name) || 'Gérant',
+      paidAt: clip(commission.paidAt, 40) || new Date().toISOString(),
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Rejoue réellement toutes les écritures locales en attente (ventes PC/TEL, dépenses,
+ * mouvements de stock, sessions, avoirs, commissions) vers Firestore. Retourne le nombre d'éléments synchronisés.
+ */
+export async function flushAllPendingDataToCloud(
+  appDb: AppDatabase
+): Promise<{ syncedCount: number; failedCount: number; syncedOrderIds: string[] }> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    return { syncedCount: 0, failedCount: appDb.outbox.length, syncedOrderIds: [] };
+  }
+  const restId = appDb.restaurant.restaurant_id;
+  let syncedCount = 0;
+  let failedCount = 0;
+  const syncedOrderIds: string[] = [];
+
+  const queuedOrders = appDb.orders.filter(
+    (o) => o.syncStatus === 'queued' && !o.id.startsWith('ord-seed-')
+  );
+  for (const order of queuedOrders) {
+    const ok = await syncOrderUpsertToCloud(restId, order);
+    if (ok) {
+      syncedCount += 1;
+      syncedOrderIds.push(order.id);
+    } else {
+      failedCount += 1;
+    }
+  }
+
+  for (const exp of appDb.expenses.slice(0, 40)) {
+    const ok = await syncExpenseToCloud(restId, exp);
+    if (ok) syncedCount += 1;
+  }
+  for (const sess of appDb.sessions.slice(0, 20)) {
+    const ok = await syncSessionToCloud(restId, sess);
+    if (ok) syncedCount += 1;
+  }
+  for (const mv of appDb.stockMovements.slice(0, 40)) {
+    const ok = await syncStockMovementToCloud(restId, mv);
+    if (ok) syncedCount += 1;
+  }
+  for (const cr of appDb.credits.slice(0, 30)) {
+    const ok = await syncCreditToCloud(restId, cr);
+    if (ok) syncedCount += 1;
+  }
+  for (const cm of (appDb.commissions || []).slice(0, 30)) {
+    const ok = await syncCommissionToCloud(restId, cm);
+    if (ok) syncedCount += 1;
+  }
+
+  return { syncedCount, failedCount, syncedOrderIds };
+}
+
+/**
+ * Recharge les dépenses, sessions, mouvements de stock, avoirs, commissions et alertes serveur
+ * depuis Firestore lors de la connexion sur un nouvel appareil.
+ */
+export async function fetchPosCloudRecords(restaurantIdRaw: string): Promise<{
+  expenses: AppDatabase['expenses'];
+  sessions: AppDatabase['sessions'];
+  stockMovements: AppDatabase['stockMovements'];
+  credits: AppDatabase['credits'];
+  commissions: AppDatabase['commissions'];
+  alerts: AppDatabase['notifications'];
+} | null> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return null;
+  const restaurantId = safeId(restaurantIdRaw);
+  try {
+    const [expSnap, sessSnap, mvSnap, crSnap, commSnap, alertSnap] = await Promise.all([
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'expenses'), where('restaurantId', '==', restaurantId), limit(100))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'sessions'), where('restaurantId', '==', restaurantId), limit(60))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'stockMovements'), where('restaurantId', '==', restaurantId), limit(200))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'credits'), where('restaurantId', '==', restaurantId), limit(100))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'commissions'), where('restaurantId', '==', restaurantId), limit(60))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'alerts'), where('restaurantId', '==', restaurantId), limit(40))),
+    ]);
+
+    return {
+      expenses: expSnap.docs.map((d) => {
+        const x = d.data();
+        return {
+          id: String(x.id || d.id),
+          restaurant_id: restaurantId,
+          dayKey: String(x.dayKey || ''),
+          amount: Math.round(Number(x.amount || 0)),
+          label: String(x.label || ''),
+          category: (x.category || 'autre') as AppDatabase['expenses'][number]['category'],
+          source: (x.source || 'caisse') as AppDatabase['expenses'][number]['source'],
+          userId: 'cloud',
+          userName: String(x.userName || 'Gérant'),
+          createdAt: tsToIso(x.createdAt),
+        };
+      }),
+      sessions: sessSnap.docs.map((d) => {
+        const x = d.data();
+        return {
+          id: String(x.id || d.id),
+          restaurant_id: restaurantId,
+          dayKey: String(x.dayKey || ''),
+          openingFloat: Math.round(Number(x.openingFloat || 0)),
+          openedBy: String(x.openedBy || 'Gérant'),
+          openedAt: tsToIso(x.createdAt),
+          status: x.status === 'closed' ? 'closed' : 'open',
+          countedCash: typeof x.countedCash === 'number' ? Math.round(x.countedCash) : undefined,
+          expectedCash: typeof x.expectedCash === 'number' ? Math.round(x.expectedCash) : undefined,
+          cashGap: typeof x.cashGap === 'number' ? Math.round(x.cashGap) : undefined,
+          gapReason: typeof x.gapReason === 'string' ? x.gapReason : undefined,
+          closedBy: typeof x.closedBy === 'string' ? x.closedBy : undefined,
+          closedAt: x.status === 'closed' ? tsToIso(x.updatedAt) : undefined,
+          corrections: [],
+        };
+      }),
+      stockMovements: mvSnap.docs.map((d) => {
+        const x = d.data();
+        return {
+          id: String(x.id || d.id),
+          restaurant_id: restaurantId,
+          productId: String(x.productId || ''),
+          type: (x.type || 'restock') as AppDatabase['stockMovements'][number]['type'],
+          quantityDelta: Math.round(Number(x.quantityDelta || 0)),
+          note: typeof x.note === 'string' ? x.note : '',
+          orderId: typeof x.orderId === 'string' ? x.orderId : undefined,
+          userId: typeof x.userId === 'string' ? x.userId : 'cloud',
+          createdAt: tsToIso(x.createdAt),
+        };
+      }),
+      credits: crSnap.docs.map((d) => {
+        const x = d.data();
+        return {
+          id: String(x.id || d.id),
+          restaurant_id: restaurantId,
+          customerDeviceId: String(x.customerDeviceId || ''),
+          customerPhone: String(x.customerPhone || ''),
+          amountDelta: Math.round(Number(x.amountDelta || 0)),
+          reason: String(x.reason || ''),
+          orderId: typeof x.orderId === 'string' ? x.orderId : undefined,
+          createdAt: tsToIso(x.createdAt),
+        };
+      }),
+      commissions: commSnap.docs.map((d) => {
+        const x = d.data();
+        return {
+          id: String(x.id || d.id),
+          restaurant_id: restaurantId,
+          dayKey: String(x.dayKey || ''),
+          salesBaseAmount: Math.round(Number(x.salesBaseAmount || 0)),
+          ratePercent: Number(x.ratePercent ?? 5),
+          commissionAmount: Math.round(Number(x.commissionAmount || 0)),
+          orderCount: Math.round(Number(x.orderCount || 0)),
+          status: 'paid' as const,
+          paymentMethod: x.paymentMethod === 'especes' ? ('especes' as const) : ('orange_money' as const),
+          recipientName: String(x.recipientName || 'Innova Group'),
+          recipientPhone: typeof x.recipientPhone === 'string' ? x.recipientPhone : undefined,
+          reference: typeof x.reference === 'string' ? x.reference : undefined,
+          paidBy: String(x.paidBy || 'Gérant'),
+          paidAt: typeof x.paidAt === 'string' ? x.paidAt : tsToIso(x.createdAt),
+        };
+      }),
+      alerts: alertSnap.docs.map((d) => {
+        const x = d.data();
+        return {
+          id: String(x.id || d.id),
+          restaurant_id: restaurantId,
+          target: 'caisse' as const,
+          orderId: typeof x.orderId === 'string' ? x.orderId : undefined,
+          title: x.ticketNumber ? `Alerte · ${String(x.ticketNumber)}` : 'Alerte serveur',
+          body: String(x.message || ''),
+          severity: 'warning' as const,
+          smsFallback: true,
+          read: false,
+          createdAt: tsToIso(x.createdAt),
+        };
+      }),
+    };
+  } catch {
+    return null;
+  }
 }

@@ -53,3 +53,25 @@ export function resetClockOffsetForTest(): void {
   memoryOffsetMs = 0;
   initialized = true;
 }
+
+/**
+ * Synchronise l'horloge locale avec l'horloge serveur réelle (/api/server-time),
+ * accessible à tous les appareils (client comme caisse) sans connexion requise.
+ */
+export async function syncClockWithServerApi(): Promise<number | null> {
+  if (typeof window === 'undefined' || !navigator.onLine) return null;
+  try {
+    const t0 = Date.now();
+    const res = await fetch('/api/server-time', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const t1 = Date.now();
+    const data = (await res.json()) as { serverNowMs?: number };
+    if (typeof data.serverNowMs !== 'number' || !Number.isFinite(data.serverNowMs)) {
+      return null;
+    }
+    const localMid = Math.round((t0 + t1) / 2);
+    return applyServerClockSample(data.serverNowMs, localMid);
+  } catch {
+    return null;
+  }
+}

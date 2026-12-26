@@ -1,14 +1,33 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Copy, Download, Lock, MessageCircle, Play, Printer, CheckCircle2, RotateCcw } from 'lucide-react';
+import {
+  Banknote,
+  Check,
+  CheckCircle2,
+  Coins,
+  Copy,
+  Download,
+  FileText,
+  Lock,
+  MessageCircle,
+  Play,
+  Printer,
+  RotateCcw,
+  Send,
+  Smartphone,
+} from 'lucide-react';
 import {
   buildWhatsappDailySummary,
   computeDaySummary,
   findOpenPreviousDay,
 } from '../core/closing';
+import { computeCommissionAmount } from '../core/commission';
 import { formatFcfa } from '../core/money';
-import { getTodayDayKey } from '../core/orders';
+import { getEveningSettlementTargetDayKey, getTodayDayKey } from '../core/orders';
+import { buildOrangeMoneyUssd } from '../core/ussd';
 import type { AppDatabase, StaffUser } from '../core/types';
-import { exportDaySummaryCsv } from '../services/exports';
+import { exportDaySummaryCsv, shareOrDownloadOwnerReportFile } from '../services/exports';
+import { sendAutomatedWhatsAppSummary } from '../services/pushClient';
+import { getServerNowIso } from '../services/store';
 import { InlineAlert, StatusLabel } from '../components/StatusLabel';
 
 interface PosClosingViewProps {
@@ -17,6 +36,17 @@ interface PosClosingViewProps {
   onOpenDay: (dayKey: string, openingFloat: number) => void;
   onCloseDay: (dayKey: string, countedCash: number, expectedCash: number, gapReason: string) => void;
   onReopenDay: (sessionId: string, reason: string) => void;
+  onPayCommission: (payload: {
+    dayKey: string;
+    salesBaseAmount: number;
+    ratePercent: number;
+    commissionAmount: number;
+    orderCount: number;
+    paymentMethod: 'orange_money' | 'especes';
+    reference?: string;
+  }) => void;
+  onUpdateOwnerWhatsapp: (phone: string) => void;
+  onMarkReportSent: (dayKey: string) => void;
 }
 
 export const PosClosingView: React.FC<PosClosingViewProps> = ({
@@ -25,21 +55,61 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
   onOpenDay,
   onCloseDay,
   onReopenDay,
+  onPayCommission,
+  onUpdateOwnerWhatsapp,
+  onMarkReportSent,
 }) => {
-  const todayKey = getTodayDayKey(new Date().toISOString());
+  const nowIso = getServerNowIso();
+  const todayKey = getTodayDayKey(nowIso, db.restaurant);
+  const eveningKey = getEveningSettlementTargetDayKey(nowIso, db.restaurant);
   const openPrevious = findOpenPreviousDay(db.sessions, todayKey);
-  const targetDayKey = openPrevious?.dayKey || todayKey;
+  const defaultDayKey = openPrevious?.dayKey || eveningKey;
+  const [selectedDayKey, setSelectedDayKey] = useState<string>(defaultDayKey);
+
+  useEffect(() => {
+    setSelectedDayKey(defaultDayKey);
+  }, [defaultDayKey]);
+
+  const targetDayKey =
+    selectedDayKey === todayKey || selectedDayKey === eveningKey || selectedDayKey === openPrevious?.dayKey
+      ? selectedDayKey
+      : defaultDayKey;
+
   const activeSession =
     db.sessions.find((s) => s.dayKey === targetDayKey && s.status === 'open') ||
     db.sessions.find((s) => s.dayKey === targetDayKey);
 
   const summary = useMemo(
-    () => computeDaySummary(targetDayKey, db.orders, db.expenses, activeSession),
-    [targetDayKey, db.orders, db.expenses, activeSession]
+    () =>
+      computeDaySummary(
+        targetDayKey,
+        db.orders,
+        db.expenses,
+        activeSession,
+        db.commissions || [],
+        db.restaurant
+      ),
+    [targetDayKey, db.orders, db.expenses, activeSession, db.commissions, db.restaurant]
   );
+
+  const [ownerPhoneInput, setOwnerPhoneInput] = useState(db.restaurant.whatsappOwnerNumber || '');
+  const [ownerSavedOk, setOwnerSavedOk] = useState(false);
+
+  useEffect(() => {
+    setOwnerPhoneInput(db.restaurant.whatsappOwnerNumber || '');
+  }, [db.restaurant.whatsappOwnerNumber]);
+
+  const effectiveConfigForReport = useMemo(
+    () => ({
+      ...db.restaurant,
+      whatsappOwnerNumber: ownerPhoneInput.trim(),
+    }),
+    [db.restaurant, ownerPhoneInput]
+  );
+
   const waSummary = useMemo(
-    () => buildWhatsappDailySummary(summary, db.restaurant),
-    [summary, db.restaurant]
+    () => buildWhatsappDailySummary(summary, effectiveConfigForReport),
+    [summary, effectiveConfigForReport]
   );
 
   const [openingFloatInput, setOpeningFloatInput] = useState('25000');
@@ -53,6 +123,98 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
   const [reopenError, setReopenError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [waSending, setWaSending] = useState(false);
+  const [waStatusMsg, setWaStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [fileShareBusy, setFileShareBusy] = useState(false);
+
+  // État règlement de commission en 1 clic
+  const [commMethod, setCommMethod] = useState<'orange_money' | 'especes'>('orange_money');
+  const [commRefInput, setCommRefInput] = useState('');
+  const [commPaidBanner, setCommPaidBanner] = useState<string | null>(null);
+  const [copiedUssd, setCopiedUssd] = useState(false);
+
+  const dayCommissionRecords = useMemo(
+    () => (db.commissions || []).filter((c) => c.dayKey === targetDayKey && c.status === 'paid'),
+    [db.commissions, targetDayKey]
+  );
+
+  const commUssd = useMemo(() => {
+    const recipientPhone = (db.restaurant.commissionRecipientPhone || '').trim();
+    if (!recipientPhone || summary.commissionRemaining <= 0) return null;
+    return buildOrangeMoneyUssd(
+      {
+        ...db.restaurant,
+        orangeMoneyNumber: recipientPhone,
+        orangeMoneyMerchantCode: undefined,
+      },
+      summary.commissionRemaining
+    );
+  }, [db.restaurant, summary.commissionRemaining]);
+
+  const handleSaveOwnerPhone = () => {
+    onUpdateOwnerWhatsapp(ownerPhoneInput.trim());
+    setOwnerSavedOk(true);
+    window.setTimeout(() => setOwnerSavedOk(false), 2200);
+  };
+
+  const handleSendWhatsAppAuto = async () => {
+    const phone = ownerPhoneInput.trim();
+    if (!phone) {
+      setWaStatusMsg({
+        ok: false,
+        text: 'Saisissez le numéro WhatsApp du patron ci-dessus avant d’envoyer.',
+      });
+      return;
+    }
+    if (phone !== (db.restaurant.whatsappOwnerNumber || '').trim()) {
+      onUpdateOwnerWhatsapp(phone);
+    }
+    setWaSending(true);
+    setWaStatusMsg(null);
+    const res = await sendAutomatedWhatsAppSummary({
+      toPhone: phone,
+      text: waSummary.text,
+    });
+    setWaSending(false);
+    if (res.ok) {
+      onMarkReportSent(targetDayKey);
+      setWaStatusMsg({ ok: true, text: 'Rapport envoyé automatiquement au patron.' });
+    } else {
+      setWaStatusMsg({
+        ok: false,
+        text: res.reason || 'Envoi automatique indisponible — utilisez « Envoyer le fichier au patron » ou « Ouvrir dans WhatsApp ».',
+      });
+    }
+  };
+
+  const handleShareOwnerReportFile = async () => {
+    const cleanPhone = ownerPhoneInput.trim();
+    if (cleanPhone !== (db.restaurant.whatsappOwnerNumber || '').trim()) {
+      onUpdateOwnerWhatsapp(cleanPhone);
+    }
+    setFileShareBusy(true);
+    setWaStatusMsg(null);
+    try {
+      const res = await shareOrDownloadOwnerReportFile(
+        summary,
+        effectiveConfigForReport,
+        db.orders,
+        db.commissions || []
+      );
+      onMarkReportSent(targetDayKey);
+      setWaStatusMsg({
+        ok: true,
+        text:
+          res.mode === 'shared'
+            ? 'Fichier rapport partagé avec succès.'
+            : `Fichier rapport téléchargé (rapport-${targetDayKey}.html). Joignez-le directement sur WhatsApp au patron.`,
+      });
+    } catch {
+      setWaStatusMsg({ ok: false, text: 'Impossible de générer le fichier rapport.' });
+    } finally {
+      setFileShareBusy(false);
+    }
+  };
 
   const canReopen =
     currentUser.role === 'gerant' ||
@@ -81,7 +243,25 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
       setError('Saisissez un fond de caisse valide (0 FCFA ou plus).');
       return;
     }
-    onOpenDay(todayKey, val);
+    onOpenDay(targetDayKey, val);
+  };
+
+  const handleOneClickPayCommission = () => {
+    if (summary.commissionRemaining <= 0) return;
+    onPayCommission({
+      dayKey: targetDayKey,
+      salesBaseAmount: summary.grossTotal,
+      ratePercent: summary.commissionRatePercent,
+      commissionAmount: summary.commissionRemaining,
+      orderCount: summary.salesCount,
+      paymentMethod: commMethod,
+      reference: commRefInput.trim() || undefined,
+    });
+    setCommRefInput('');
+    setCommPaidBanner(
+      `Commission de ${formatFcfa(summary.commissionRemaining)} enregistrée (${commMethod === 'orange_money' ? 'Orange Money' : 'Espèces caisse'}).`
+    );
+    window.setTimeout(() => setCommPaidBanner(null), 4000);
   };
 
   const requestClose = () => {
@@ -103,30 +283,69 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
     }
   };
 
+  const brand = db.restaurant.primaryColor || '#E8590C';
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold text-[var(--text-primary)]">
-            Clôture de la journée ({targetDayKey})
+            Clôture & versement du soir ({targetDayKey})
           </h2>
           <p className="text-sm text-[var(--text-secondary)]">
-            Comptage des espèces, écart de caisse, verrouillage et résumé WhatsApp.
+            Règlement de commission ({summary.commissionRatePercent}%), comptage des espèces, verrouillage et fichier rapport pour le patron.
           </p>
         </div>
-        <StatusLabel
-          tone={activeSession?.status === 'closed' ? 'success' : 'warning'}
-          label={
-            !activeSession
-              ? 'Journée non ouverte'
-              : activeSession.status === 'closed'
-              ? 'Journée clôturée et verrouillée'
-              : 'Journée ouverte'
-          }
-        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          {eveningKey !== todayKey && (
+            <div className="flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1">
+              <button
+                type="button"
+                onClick={() => setSelectedDayKey(eveningKey)}
+                className={`min-h-[36px] rounded-lg px-3 text-xs font-bold transition ${
+                  targetDayKey === eveningKey
+                    ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Soir ({eveningKey})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDayKey(todayKey)}
+                className={`min-h-[36px] rounded-lg px-3 text-xs font-bold transition ${
+                  targetDayKey === todayKey
+                    ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Service nuit ({todayKey})
+              </button>
+            </div>
+          )}
+          <StatusLabel
+            tone={activeSession?.status === 'closed' ? 'success' : 'warning'}
+            label={
+              !activeSession
+                ? 'Journée non ouverte'
+                : activeSession.status === 'closed'
+                ? 'Journée clôturée et verrouillée'
+                : 'Journée ouverte'
+            }
+          />
+        </div>
       </div>
 
-      {openPrevious && (
+      {eveningKey !== todayKey && (
+        <InlineAlert
+          tone="info"
+          title={`Service 24h/24 actif après ${db.restaurant.commissionCutoffTime || '22:00'}`}
+          description={`Les nouvelles ventes enregistrées maintenant comptent automatiquement sur ${todayKey}, pendant que vous réglez et clôturez ${eveningKey}.`}
+        />
+      )}
+
+      {openPrevious && openPrevious.dayKey !== targetDayKey && (
         <InlineAlert
           tone="danger"
           title={`La journée du ${openPrevious.dayKey} n’a pas été clôturée`}
@@ -134,15 +353,206 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
         />
       )}
 
+      {commPaidBanner && <InlineAlert tone="success" title={commPaidBanner} />}
       {error && <InlineAlert tone="danger" title={error} />}
+
+      {/* Carte dédiée : Règlement de commission en 1 clic */}
+      {summary.commissionEnabled && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.08em] text-[var(--brand)]">
+                <Coins className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  Commission {db.restaurant.commissionRecipientName || 'Innova Group'} · {summary.commissionRatePercent}%
+                </span>
+              </div>
+              <h3 className="mt-1 text-lg font-bold text-[var(--text-primary)]">
+                Versement du soir pour le {targetDayKey}
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Taux proportionnel de {summary.commissionRatePercent}% sur {summary.salesCount} vente(s) (
+                <strong className="font-mono-num text-[var(--text-primary)]">
+                  {formatFcfa(summary.grossTotal)}
+                </strong>
+                ) · Ex. 1 000 F →{' '}
+                <strong className="font-mono-num text-[var(--text-primary)]">
+                  {formatFcfa(computeCommissionAmount(1000, summary.commissionRatePercent))}
+                </strong>
+                , 2 000 F →{' '}
+                <strong className="font-mono-num text-[var(--text-primary)]">
+                  {formatFcfa(computeCommissionAmount(2000, summary.commissionRatePercent))}
+                </strong>
+                , 5 000 F →{' '}
+                <strong className="font-mono-num text-[var(--text-primary)]">
+                  {formatFcfa(computeCommissionAmount(5000, summary.commissionRatePercent))}
+                </strong>
+                .
+              </p>
+            </div>
+            <StatusLabel
+              tone={summary.commissionSettled ? 'success' : 'warning'}
+              label={
+                summary.commissionExpected === 0
+                  ? 'Aucune vente sur la base'
+                  : summary.commissionRemaining === 0
+                  ? 'Commission soldée'
+                  : `À régler : ${formatFcfa(summary.commissionRemaining)}`
+              }
+            />
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">Commission calculée</p>
+              <p className="mt-0.5 font-mono-num text-lg font-extrabold text-[var(--text-primary)]">
+                {formatFcfa(summary.commissionExpected)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">Déjà réglée</p>
+              <p className="mt-0.5 font-mono-num text-lg font-extrabold text-[var(--status-success)]">
+                {formatFcfa(summary.commissionPaid)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">Reste à verser</p>
+              <p className="mt-0.5 font-mono-num text-lg font-extrabold text-[var(--brand)]">
+                {formatFcfa(summary.commissionRemaining)}
+              </p>
+            </div>
+          </div>
+
+          {summary.commissionRemaining > 0 && (
+            <div className="mt-4 space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                <span>
+                  Bénéficiaire :{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    {db.restaurant.commissionRecipientName || 'Innova Group'}
+                  </strong>
+                  {db.restaurant.commissionRecipientPhone
+                    ? ` · Orange Money ${db.restaurant.commissionRecipientPhone}`
+                    : ' · N° Orange Money non défini dans Réglages'}
+                </span>
+                {commUssd && (
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={commUssd.telUri}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[var(--brand)] px-2.5 text-xs font-bold text-white"
+                    >
+                      <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Composer USSD</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!navigator.clipboard) return;
+                        try {
+                          await navigator.clipboard.writeText(commUssd.code);
+                          setCopiedUssd(true);
+                          window.setTimeout(() => setCopiedUssd(false), 1800);
+                        } catch {
+                          // Ignoré
+                        }
+                      }}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      {copiedUssd ? 'Copié' : commUssd.code}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-12">
+                <div className="grid grid-cols-2 gap-2 sm:col-span-5">
+                  <button
+                    type="button"
+                    onClick={() => setCommMethod('orange_money')}
+                    className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                      commMethod === 'orange_money'
+                        ? 'border-transparent bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Smartphone className="h-4 w-4" aria-hidden="true" />
+                    <span>Orange Money</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCommMethod('especes')}
+                    className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                      commMethod === 'especes'
+                        ? 'border-transparent bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Banknote className="h-4 w-4" aria-hidden="true" />
+                    <span>Espèces caisse</span>
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  placeholder={
+                    commMethod === 'orange_money'
+                      ? 'Référence OM (optionnel)'
+                      : 'Note interne (optionnel)'
+                  }
+                  value={commRefInput}
+                  onChange={(e) => setCommRefInput(e.target.value)}
+                  className="min-h-[46px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-sm sm:col-span-3"
+                />
+
+                <button
+                  type="button"
+                  onClick={handleOneClickPayCommission}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white shadow-sm transition hover:brightness-105 sm:col-span-4"
+                  style={{ backgroundColor: brand }}
+                >
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Régler en 1 clic ({formatFcfa(summary.commissionRemaining)})</span>
+                </button>
+              </div>
+              {commMethod === 'especes' && (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  En espèces caisse, ce montant est automatiquement déduit du solde espèces théorique du tiroir pour éviter tout écart.
+                </p>
+              )}
+            </div>
+          )}
+
+          {dayCommissionRecords.length > 0 && (
+            <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-2.5">
+              <p className="text-xs font-bold text-[var(--text-secondary)]">
+                Versements enregistrés ce jour
+              </p>
+              <ul className="mt-1.5 divide-y divide-[var(--border-subtle)] text-xs">
+                {dayCommissionRecords.map((rec) => (
+                  <li key={rec.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                    <span className="text-[var(--text-primary)]">
+                      {new Date(rec.paidAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} ·{' '}
+                      <strong>{rec.paymentMethod === 'orange_money' ? 'Orange Money' : 'Espèces caisse'}</strong>
+                      {rec.reference ? ` (${rec.reference})` : ''} · par {rec.paidBy}
+                    </span>
+                    <span className="font-mono-num font-bold text-[var(--status-success)]">
+                      {formatFcfa(rec.commissionAmount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
 
       {!activeSession ? (
         <form
           onSubmit={handleOpenDay}
-          className="max-w-md space-y-4 rounded-2xl border border-[var(--border-subtle)] p-6 bg-[var(--surface-card)]"
+          className="max-w-md space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6"
         >
           <h3 className="text-lg font-bold text-[var(--text-primary)]">
-            Ouvrir la journée
+            Ouvrir la journée ({targetDayKey})
           </h3>
           <div>
             <label htmlFor="opening-float-input" className="mb-1.5 block text-sm font-medium">
@@ -161,7 +571,7 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
           <button
             type="submit"
             className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white"
-            style={{ backgroundColor: db.restaurant.primaryColor || '#E8590C' }}
+            style={{ backgroundColor: brand }}
           >
             <Play className="h-4 w-4" aria-hidden="true" />
             <span>Ouvrir la journée</span>
@@ -171,27 +581,35 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Détail comptable */}
           <div className="space-y-4 lg:col-span-7">
-            <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
               <h3 className="text-lg font-bold text-[var(--text-primary)]">
-                Suivi espèces et Orange Money
+                Suivi espèces, Orange Money & commissions
               </h3>
-              <dl className="mt-4 divide-y divide-[var(--border-subtle)] text-sm dark:divide-[var(--border-subtle)]">
+              <dl className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
                 <div className="flex justify-between py-2.5">
                   <dt className="text-[var(--text-secondary)]">Fond de caisse</dt>
                   <dd className="font-mono-num font-semibold">{formatFcfa(summary.openingFloat)}</dd>
                 </div>
                 <div className="flex justify-between py-2.5">
                   <dt className="text-[var(--text-secondary)]">Ventes espèces</dt>
-                  <dd className="font-mono-num font-semibold text-[#1F6F2E] dark:text-[#7DE090]">
+                  <dd className="font-mono-num font-semibold text-[var(--status-success)]">
                     +{formatFcfa(summary.cashSales)}
                   </dd>
                 </div>
                 <div className="flex justify-between py-2.5">
                   <dt className="text-[var(--text-secondary)]">Dépenses espèces</dt>
-                  <dd className="font-mono-num font-semibold text-[#B42323] dark:text-[#FF9B9B]">
+                  <dd className="font-mono-num font-semibold text-[var(--status-danger)]">
                     -{formatFcfa(summary.expensesCash)}
                   </dd>
                 </div>
+                {summary.commissionCashPaid > 0 && (
+                  <div className="flex justify-between py-2.5">
+                    <dt className="text-[var(--text-secondary)]">Commission réglée en espèces</dt>
+                    <dd className="font-mono-num font-semibold text-[var(--status-danger)]">
+                      -{formatFcfa(summary.commissionCashPaid)}
+                    </dd>
+                  </div>
+                )}
                 <div className="flex justify-between py-3 text-base font-bold">
                   <dt>Solde espèces théorique</dt>
                   <dd className="font-mono-num">{formatFcfa(summary.expectedCash)}</dd>
@@ -212,6 +630,16 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                   <dt className="text-[var(--text-secondary)]">Solde du jour (ventes − dépenses)</dt>
                   <dd className="font-mono-num font-bold">{formatFcfa(summary.dayBalance)}</dd>
                 </div>
+                {summary.commissionEnabled && (
+                  <div className="flex justify-between py-2.5">
+                    <dt className="text-[var(--text-secondary)]">
+                      Net après dépenses & commission réglée
+                    </dt>
+                    <dd className="font-mono-num font-bold text-[var(--text-primary)]">
+                      {formatFcfa(summary.netAfterExpensesAndCommission)}
+                    </dd>
+                  </div>
+                )}
               </dl>
             </div>
 
@@ -332,39 +760,115 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
             )}
           </div>
 
-          {/* Résumé WhatsApp + Exports */}
+          {/* Rapport journalier direct en fichier + WhatsApp (numéro patron modifiable sur place) */}
           <div className="space-y-4 lg:col-span-5">
-            <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
-              <h3 className="text-lg font-bold text-[var(--text-primary)]">
-                Résumé WhatsApp
-              </h3>
-              <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-                Un seul message par jour au propriétaire ({db.restaurant.whatsappOwnerNumber || 'non défini'}). Note : l’automatisation WhatsApp Web comporte un risque de restriction par WhatsApp ; le bouton manuel reste toujours disponible.
-              </p>
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-lg font-bold text-[var(--text-primary)]">
+                    Rapport journalier du patron
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                    Modifiez le numéro à tout moment avant l’envoi et transmettez le rapport complet en fichier.
+                  </p>
+                </div>
+                {activeSession.whatsappStatus === 'sent' && (
+                  <StatusLabel tone="success" label="Envoyé" />
+                )}
+              </div>
+
+              <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3">
+                <label
+                  htmlFor="closing-owner-phone"
+                  className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  Numéro WhatsApp du patron (modifiable avant envoi)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="closing-owner-phone"
+                    type="text"
+                    placeholder="Ex. +226 70 00 00 00"
+                    value={ownerPhoneInput}
+                    onChange={(e) => setOwnerPhoneInput(e.target.value)}
+                    className="min-h-[42px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 font-mono-num text-sm text-[var(--text-primary)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveOwnerPhone}
+                    className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                  >
+                    {ownerSavedOk ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[var(--status-success)]" aria-hidden="true" />
+                        <span>Enregistré</span>
+                      </>
+                    ) : (
+                      <span>Mettre à jour</span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
               <div
                 id="printable-area"
-                className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3.5 "
+                className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3.5"
               >
-                <pre className="whitespace-pre-wrap font-mono-num text-[14px] leading-relaxed text-[var(--text-primary)]">
+                <pre className="whitespace-pre-wrap font-mono-num text-[13px] leading-relaxed text-[var(--text-primary)]">
                   {waSummary.text}
                 </pre>
               </div>
 
               <div className="mt-4 flex flex-col gap-2">
+                <button
+                  type="button"
+                  disabled={fileShareBusy}
+                  onClick={handleShareOwnerReportFile}
+                  className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white shadow-sm transition hover:brightness-105 disabled:opacity-55"
+                  style={{ backgroundColor: brand }}
+                >
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                  <span>{fileShareBusy ? 'Préparation…' : 'Envoyer le fichier au patron'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={waSending}
+                  onClick={handleSendWhatsAppAuto}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#2F9E44]/40 bg-[#2F9E44]/10 px-4 text-sm font-bold text-[#1F6F2E] transition hover:bg-[#2F9E44]/15 disabled:opacity-55 dark:text-[#7DE090]"
+                >
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  <span>{waSending ? 'Envoi…' : 'Envoi auto (API WhatsApp)'}</span>
+                </button>
+
+                {waStatusMsg && (
+                  <p
+                    className={`text-[12.5px] font-medium ${
+                      waStatusMsg.ok
+                        ? 'text-[var(--status-success)]'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {waStatusMsg.text}
+                  </p>
+                )}
+
                 <a
                   href={waSummary.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#2F9E44] px-4 text-sm font-bold text-white"
+                  onClick={() => onMarkReportSent(targetDayKey)}
+                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#2F9E44] px-4 text-sm font-bold text-white transition hover:brightness-105"
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>Envoyer par WhatsApp</span>
+                  <span>Ouvrir WhatsApp (texte)</span>
                 </a>
-                <div className="grid grid-cols-2 gap-2">
+
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={handleCopySummary}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] text-[14px] font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{copied ? 'Copié' : 'Copier'}</span>
@@ -372,20 +876,20 @@ export const PosClosingView: React.FC<PosClosingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => exportDaySummaryCsv(summary, db.restaurant.name)}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] text-[14px] font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Excel (CSV)</span>
+                    <span>CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                  >
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>PDF</span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] text-[14px] font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
-                >
-                  <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Imprimer / PDF</span>
-                </button>
               </div>
             </div>
           </div>

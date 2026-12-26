@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus, Wallet } from 'lucide-react';
 import { formatFcfa } from '../core/money';
 import { getTodayDayKey } from '../core/orders';
+import { getServerNowIso } from '../services/clock';
 import type { AppDatabase, ExpenseCategory, ExpenseSource } from '../core/types';
 import { InlineAlert } from '../components/StatusLabel';
 
@@ -38,7 +39,7 @@ export const PosExpensesView: React.FC<PosExpensesViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
-  const todayKey = getTodayDayKey(new Date().toISOString());
+  const todayKey = getTodayDayKey(getServerNowIso(), db.restaurant);
   const todayExpenses = db.expenses.filter((e) => e.dayKey === todayKey);
   const totalToday = todayExpenses.reduce((s, e) => s + e.amount, 0);
 

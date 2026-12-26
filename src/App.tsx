@@ -15,20 +15,34 @@ import {
 } from './services/firebase';
 import {
   acquireActiveWriterLock,
+  fetchPosCloudRecords,
+  flushAllPendingDataToCloud,
   getOrCreatePosDeviceId,
   getRequestedRestaurantIdFromUrl,
   initCloudConnection,
   sendCloudHeartbeat,
   subscribeActiveWriterLock,
   subscribeClientOrderStatus,
+  subscribeCloudOrderStatusesForPos,
   subscribeCloudOrdersForPos,
   subscribePublicRestaurantStorefront,
-  syncOrderStatusUpdateToCloud,
+  syncCommissionToCloud,
+  syncCreditToCloud,
+  syncExpenseToCloud,
+  syncOrderUpsertToCloud,
   syncRestaurantToCloud,
   syncServerClockOffset,
+  syncSessionToCloud,
+  syncStockMovementToCloud,
   type ActiveWriterLockState,
 } from './services/cloudSync';
+import { parseDigitalReceiptToken, type DigitalReceiptSnapshot } from './core/receipt';
+import { syncClockWithServerApi } from './services/clock';
+import { triggerServerPushEvent } from './services/pushClient';
+import { playIncomingOrderAlert } from './services/sound';
 import { ClientApp } from './client/ClientApp';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
+import { DigitalReceiptView } from './components/DigitalReceiptView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 const PosApp = lazy(() =>
@@ -60,10 +74,19 @@ function getInitialSurface(): AppSurface {
   return 'client';
 }
 
+function getInitialReceiptFromUrl(): DigitalReceiptSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('receipt');
+  return raw ? parseDigitalReceiptToken(raw) : null;
+}
+
 export default function App() {
   const [boot] = useState(() => loadDatabaseWithIntegrityCheck());
   const [db, setDb] = useState<AppDatabase>(boot.db);
   const [surface, setSurface] = useState<AppSurface>(getInitialSurface);
+  const [receiptSnapshot, setReceiptSnapshot] = useState<DigitalReceiptSnapshot | null>(
+    getInitialReceiptFromUrl
+  );
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
@@ -91,15 +114,19 @@ export default function App() {
     };
   }, []);
 
-  // Synchronisation du mode surface si l'historique navigateur change
+  // Synchronisation du mode surface et du reçu QR si l'historique navigateur change
   useEffect(() => {
-    const onPopState = () => setSurface(getInitialSurface());
+    const onPopState = () => {
+      setSurface(getInitialSurface());
+      setReceiptSnapshot(getInitialReceiptFromUrl());
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Test de connectivité Firestore + décalage horloge serveur (C3) au démarrage
+  // Test de connectivité Firestore + décalage horloge serveur réelle (/api/server-time + Firestore)
   useEffect(() => {
+    void syncClockWithServerApi();
     void initCloudConnection().then((ok) => {
       if (ok && dbRef.current.restaurant.restaurant_id) {
         void syncServerClockOffset(dbRef.current.restaurant.restaurant_id);
@@ -258,6 +285,12 @@ export default function App() {
                   lateReported: patch.lateReported,
                   soldToCounterCustomer:
                     patch.soldToCounterCustomer ?? o.soldToCounterCustomer,
+                  paymentReconfirmedAt:
+                    patch.paymentReconfirmedAt ?? o.paymentReconfirmedAt,
+                  paymentReconfirmCount:
+                    patch.paymentReconfirmCount ?? o.paymentReconfirmCount,
+                  paymentReferenceNote:
+                    patch.paymentReferenceNote ?? o.paymentReferenceNote,
                 }
               : o
           ),
@@ -302,27 +335,134 @@ export default function App() {
       });
     });
 
+    const unsubStatuses = subscribeCloudOrderStatusesForPos(posRestaurantId, (rows) => {
+      handleDbChange((prev) => {
+        const byId = new Map(rows.map((r) => [r.orderId, r]));
+        let changed = false;
+        const newAlerts: AppDatabase['notifications'] = [];
+        const updatedOrders = prev.orders.map((o) => {
+          const st = byId.get(o.id);
+          if (!st) return o;
+          const prevCount = o.paymentReconfirmCount ?? 0;
+          const nextCount = st.paymentReconfirmCount ?? prevCount;
+          const refChanged =
+            Boolean(st.paymentReferenceNote) && st.paymentReferenceNote !== o.paymentReferenceNote;
+          const lateChanged = st.lateReported && !o.lateReported;
+          const countIncreased = nextCount > prevCount;
+          if (!refChanged && !lateChanged && !countIncreased) return o;
+
+          changed = true;
+          if (countIncreased) {
+            playIncomingOrderAlert();
+            newAlerts.push({
+              id: `reconf-${o.id}-${nextCount}`,
+              restaurant_id: prev.restaurant.restaurant_id,
+              target: 'caisse',
+              orderId: o.id,
+              title: `Paiement reconfirmé · ${o.ticketNumber}`,
+              body: `${o.customerName || 'Le client'} confirme avoir payé${st.paymentReferenceNote ? ` (réf. ${st.paymentReferenceNote})` : ''}.`,
+              severity: 'warning',
+              smsFallback: true,
+              read: false,
+              createdAt: st.paymentReconfirmedAt || new Date().toISOString(),
+            });
+          }
+          return {
+            ...o,
+            lateReported: st.lateReported || o.lateReported,
+            pickupTimeIso: st.pickupTimeIso ?? o.pickupTimeIso,
+            paymentReconfirmedAt: st.paymentReconfirmedAt ?? o.paymentReconfirmedAt,
+            paymentReconfirmCount: nextCount,
+            paymentReferenceNote: st.paymentReferenceNote ?? o.paymentReferenceNote,
+          };
+        });
+        if (!changed) return prev;
+        return {
+          ...prev,
+          orders: updatedOrders,
+          notifications:
+            newAlerts.length > 0 ? [...newAlerts, ...prev.notifications] : prev.notifications,
+        };
+      });
+    });
+
     const unsubLock = subscribeActiveWriterLock(posRestaurantId, (lock) => {
       setWriterLock(lock);
     });
 
-    // H1 — Signal heartbeat toutes les 30 secondes + immédiat au retour d'arrière-plan
+    // Recharge réelle des dépenses, sessions, mouvements de stock, avoirs et alertes serveur
+    void fetchPosCloudRecords(posRestaurantId).then((cloud) => {
+      if (!cloud) return;
+      handleDbChange((prev) => {
+        const mergeById = <T extends { id: string }>(local: T[], remote: T[]): T[] => {
+          const map = new Map(local.map((x) => [x.id, x]));
+          let dirty = false;
+          for (const item of remote) {
+            if (!map.has(item.id)) {
+              map.set(item.id, item);
+              dirty = true;
+            }
+          }
+          return dirty ? Array.from(map.values()) : local;
+        };
+        const expenses = mergeById(prev.expenses, cloud.expenses);
+        const sessions = mergeById(prev.sessions, cloud.sessions);
+        const stockMovements = mergeById(prev.stockMovements, cloud.stockMovements);
+        const credits = mergeById(prev.credits, cloud.credits);
+        const commissions = mergeById(prev.commissions || [], cloud.commissions || []);
+        const notifications = mergeById(prev.notifications, cloud.alerts);
+        if (
+          expenses === prev.expenses &&
+          sessions === prev.sessions &&
+          stockMovements === prev.stockMovements &&
+          credits === prev.credits &&
+          commissions === (prev.commissions || []) &&
+          notifications === prev.notifications
+        ) {
+          return prev;
+        }
+        return { ...prev, expenses, sessions, stockMovements, credits, commissions, notifications };
+      });
+    });
+
+    // H1 — Signal heartbeat toutes les 30 secondes + horloge serveur + vidage réel de la file hors ligne
     const beat = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       void sendCloudHeartbeat(posRestaurantId);
       void syncServerClockOffset(posRestaurantId);
+      void syncClockWithServerApi();
     };
     beat();
     const hbTimer = window.setInterval(beat, 30_000);
     const onVisChange = () => {
       beat();
     };
+    const onReconnect = () => {
+      beat();
+      void flushAllPendingDataToCloud(dbRef.current).then((res) => {
+        if (res.syncedOrderIds.length > 0 || (dbRef.current.outbox.length > 0 && res.failedCount === 0)) {
+          const syncedSet = new Set(res.syncedOrderIds);
+          handleDbChange((prev) => ({
+            ...prev,
+            orders: prev.orders.map((o) =>
+              syncedSet.has(o.id) ? { ...o, syncStatus: 'synced' } : o
+            ),
+            outbox: res.failedCount === 0 ? [] : prev.outbox,
+            lastServerTimeIso: new Date().toISOString(),
+          }));
+        }
+      });
+    };
     document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('online', onReconnect);
 
     return () => {
       unsub();
+      unsubStatuses();
       unsubLock();
       window.clearInterval(hbTimer);
       document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('online', onReconnect);
     };
   }, [surface, authReady, cloudUser, posRestaurantId, handleDbChange]);
 
@@ -335,6 +475,9 @@ export default function App() {
             o: db.restaurant.isOpen,
             p: db.restaurant.primaryColor,
             ph: db.restaurant.phone,
+            ad: db.restaurant.address,
+            la: db.restaurant.latitude ?? '',
+            ln: db.restaurant.longitude ?? '',
             h: db.restaurant.openingHoursLabel,
             df: db.restaurant.deliveryFee,
             dm: db.restaurant.deliveryEstimatedMinutes,
@@ -456,9 +599,43 @@ export default function App() {
 
   const handleSyncOrderStatus = useCallback(
     async (order: Order) => {
+      const restId = dbRef.current.restaurant.restaurant_id;
+      // Vraie notification push chiffrée vers le téléphone du client (même app fermée)
+      if (order.source === 'APP' && order.customerDeviceId) {
+        let title = '';
+        let body = '';
+        if (order.status === 'acceptee') {
+          title = `${order.ticketNumber} · En préparation`;
+          body = 'Le restaurant a confirmé et prépare votre commande.';
+        } else if (order.status === 'prete') {
+          title = `${order.ticketNumber} · Commande prête !`;
+          body = 'Présentez votre code au comptoir pour retirer votre commande.';
+        } else if (order.status === 'remise') {
+          title = `${order.ticketNumber} · Commande terminée`;
+          body = 'Votre commande a bien été remise. Merci !';
+        } else if (order.status === 'annulee') {
+          title = `${order.ticketNumber} · Commande annulée`;
+          body = order.cancelReason || 'Contactez le restaurant pour plus de détails.';
+        } else if (order.status === 'en_attente') {
+          title = `${order.ticketNumber} · Paiement confirmé`;
+          body = 'Votre paiement Orange Money est validé.';
+        }
+        if (title) {
+          triggerServerPushEvent({
+            restaurantId: restId,
+            targetRole: 'client',
+            targetDeviceId: order.customerDeviceId,
+            title,
+            body,
+            tag: `order-${order.id}-${order.status}`,
+            url: `/?view=client&r=${encodeURIComponent(restId)}`,
+            requireInteraction: order.status === 'prete',
+          });
+        }
+      }
       if (!cloudUser?.emailVerified) return;
       try {
-        await syncOrderStatusUpdateToCloud(dbRef.current.restaurant.restaurant_id, order);
+        await syncOrderUpsertToCloud(restId, order);
       } catch {
         // Ne bloque jamais l'action locale hors ligne
       }
@@ -466,11 +643,94 @@ export default function App() {
     [cloudUser]
   );
 
+  const handleFlushOutbox = useCallback(async () => {
+    if (!cloudUser?.emailVerified) {
+      return { syncedCount: 0, failedCount: dbRef.current.outbox.length };
+    }
+    const res = await flushAllPendingDataToCloud(dbRef.current);
+    const syncedSet = new Set(res.syncedOrderIds);
+    handleDbChange((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        syncedSet.has(o.id) ? { ...o, syncStatus: 'synced' } : o
+      ),
+      outbox: res.failedCount === 0 ? [] : prev.outbox,
+      lastServerTimeIso: new Date().toISOString(),
+    }));
+    return { syncedCount: res.syncedCount, failedCount: res.failedCount };
+  }, [cloudUser, handleDbChange]);
+
+  const handleSyncExpense = useCallback(
+    async (expense: AppDatabase['expenses'][number]) => {
+      if (!cloudUser?.emailVerified) return;
+      await syncExpenseToCloud(dbRef.current.restaurant.restaurant_id, expense);
+    },
+    [cloudUser]
+  );
+
+  const handleSyncSession = useCallback(
+    async (session: AppDatabase['sessions'][number]) => {
+      if (!cloudUser?.emailVerified) return;
+      await syncSessionToCloud(dbRef.current.restaurant.restaurant_id, session);
+    },
+    [cloudUser]
+  );
+
+  const handleSyncStockMovement = useCallback(
+    async (movement: AppDatabase['stockMovements'][number]) => {
+      if (!cloudUser?.emailVerified) return;
+      await syncStockMovementToCloud(dbRef.current.restaurant.restaurant_id, movement);
+    },
+    [cloudUser]
+  );
+
+  const handleSyncCredit = useCallback(
+    async (credit: AppDatabase['credits'][number]) => {
+      if (!cloudUser?.emailVerified) return;
+      await syncCreditToCloud(dbRef.current.restaurant.restaurant_id, credit);
+    },
+    [cloudUser]
+  );
+
+  const handleSyncCommission = useCallback(
+    async (commission: AppDatabase['commissions'][number]) => {
+      if (!cloudUser?.emailVerified) return;
+      await syncCommissionToCloud(dbRef.current.restaurant.restaurant_id, commission);
+    },
+    [cloudUser]
+  );
+
+  const handleCloseReceipt = useCallback(() => {
+    setReceiptSnapshot(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('receipt');
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, []);
+
   return (
     <ErrorBoundary>
       <MotionConfig reducedMotion={db.restaurant.reducedMotion ? 'always' : 'user'}>
+        <AppUpdateBanner
+          primaryColor={db.restaurant.primaryColor}
+          onBeforeReload={() => persistDatabase(dbRef.current, false)}
+        />
         <AnimatePresence mode="wait">
-          {surface === 'client' ? (
+          {receiptSnapshot ? (
+            <motion.div
+              key="surface-receipt"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+            >
+              <DigitalReceiptView
+                snapshot={receiptSnapshot}
+                onOpenMenu={handleCloseReceipt}
+              />
+            </motion.div>
+          ) : surface === 'client' ? (
             <motion.div
               key="surface-client"
               initial={{ opacity: 0 }}
@@ -501,6 +761,7 @@ export default function App() {
                 <PosApp
                   db={db}
                   corruptedBoot={boot.corrupted}
+                  posDeviceId={posDeviceId}
                   cloudUserEmail={cloudUser?.email ?? null}
                   cloudSyncing={cloudSyncing}
                   cloudMessage={cloudMessage}
@@ -509,6 +770,12 @@ export default function App() {
                   onSignOutGoogle={handleSignOutGoogle}
                   onSyncNow={handleSyncNow}
                   onSyncOrderStatus={handleSyncOrderStatus}
+                  onSyncExpense={handleSyncExpense}
+                  onSyncSession={handleSyncSession}
+                  onSyncStockMovement={handleSyncStockMovement}
+                  onSyncCredit={handleSyncCredit}
+                  onSyncCommission={handleSyncCommission}
+                  onFlushOutbox={handleFlushOutbox}
                   otherDeviceLockedLabel={isLockedByOtherDevice ? writerLock?.label || 'TEL' : null}
                   onTakeWriterControl={handleTakeControl}
                   onDbChange={handleDbChange}

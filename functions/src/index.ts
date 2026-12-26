@@ -3,8 +3,11 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 
-initializeApp();
-const db = getFirestore();
+const app = initializeApp();
+const FIRESTORE_DATABASE_ID =
+  process.env.FIRESTORE_DATABASE_ID ||
+  'ai-studio-fasocaisse-9a29759e-d765-4fbc-a88f-5f5c22ab0605';
+const db = getFirestore(app, FIRESTORE_DATABASE_ID);
 
 interface PaymentEntryLike {
   amount?: number;

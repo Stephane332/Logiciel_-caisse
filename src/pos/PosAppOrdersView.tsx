@@ -65,7 +65,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
   }, [db.orders, filter]);
 
   const confirmPayment = (order: Order) => {
-    const ref = (omRefs[order.id] || '').trim();
+    const ref = (omRefs[order.id] ?? order.paymentReferenceNote ?? '').trim();
     if (!ref) {
       setRefError(`Saisissez la référence SMS Orange Money pour ${order.ticketNumber}.`);
       return;
@@ -104,7 +104,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
             onClick={() => setFilter('active')}
             className={`min-h-[40px] rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition ${
               filter === 'active'
-                ? 'bg-[var(--text-primary)] text-[var(--surface-card)]'
+                ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -115,7 +115,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
             onClick={() => setFilter('all')}
             className={`min-h-[40px] rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition ${
               filter === 'all'
-                ? 'bg-[var(--text-primary)] text-[var(--surface-card)]'
+                ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -288,6 +288,18 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                 {/* Confirmation Orange Money requise avant préparation */}
                 {pendingOmPayment && order.status === 'en_attente_paiement' && (
                   <div className="mt-4 rounded-xl border border-[#F59F00]/45 bg-[#F59F00]/10 p-3">
+                    {order.paymentReconfirmCount && order.paymentReconfirmCount > 0 && (
+                      <p className="mb-2 rounded-lg bg-[#E8590C]/15 px-2.5 py-1.5 text-[13px] font-bold text-[#9C3608] dark:text-[#FFC099]">
+                        Relance client ({order.paymentReconfirmCount}×) : le client confirme avoir payé
+                        {order.paymentReconfirmedAt
+                          ? ` à ${new Date(order.paymentReconfirmedAt).toLocaleTimeString('fr-FR', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}`
+                          : ''}
+                        {order.paymentReferenceNote ? ` · Réf. ${order.paymentReferenceNote}` : ''}.
+                      </p>
+                    )}
                     <p className="text-[14px] font-semibold text-[#6F4600] dark:text-[#FFE0A3]">
                       Paiement Orange Money attendu : {formatFcfa(pendingOmPayment.amount)}. Ne démarrez pas la préparation avant confirmation.
                     </p>
@@ -295,7 +307,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                       <input
                         type="text"
                         placeholder="Référence SMS Orange Money"
-                        value={omRefs[order.id] || ''}
+                        value={omRefs[order.id] ?? order.paymentReferenceNote ?? ''}
                         onChange={(e) =>
                           setOmRefs((prev) => ({ ...prev, [order.id]: e.target.value }))
                         }
@@ -349,7 +361,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                           : undefined
                       }
                       onClick={() => onMarkDelivered(order.id)}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--text-primary)] px-4 text-sm font-bold text-[var(--surface-card)] disabled:opacity-45"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--text-primary)] px-4 text-sm font-bold text-[var(--ink-inverse)] disabled:opacity-45"
                     >
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                       <span>Remise</span>
@@ -369,7 +381,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                   {order.customerPhone && (
                     <a
                       href={`tel:${order.customerPhone.replace(/\s+/g, '')}`}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-[14px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--surface-muted)]"
                     >
                       <Phone className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Appeler</span>
@@ -381,7 +393,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                         href={mapsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-[14px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--surface-muted)]"
                       >
                         <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Ouvrir dans Google Maps</span>

@@ -42,6 +42,8 @@ export interface RestaurantConfig {
   tagline: string;
   phone: string;
   address: string;
+  latitude?: number;
+  longitude?: number;
   logoText: string;
   primaryColor: string;
   heroImageUrl?: string;
@@ -66,6 +68,12 @@ export interface RestaurantConfig {
   whatsappOwnerNumber: string;
   whatsappSummaryTime: string; // HH:mm
   whatsappAutomatedEnabled: boolean;
+  commissionEnabled: boolean;
+  commissionRatePercent: number; // ex. 5 = 50 FCFA par 1 000 FCFA
+  commissionCutoffTime: string; // HH:mm, défaut 22:00
+  commissionRecipientName: string;
+  commissionRecipientPhone: string;
+  businessDayCutoffEnabled: boolean; // >= 22h00 comptabilisé sur le jour suivant (service 24h/24)
   printerEnabled: boolean;
   printerPaperWidth: PaperWidth;
   dailySalesGoal: number; // objectif du jour pour le tableau de bord caissier
@@ -185,6 +193,9 @@ export interface Order {
   requiresPrepayment: boolean;
   requiredAmount: number;
   paymentRequestedAt?: string;
+  paymentReconfirmedAt?: string;
+  paymentReconfirmCount?: number;
+  paymentReferenceNote?: string;
   soldToCounterCustomer?: boolean;
   // Annulation (aucune suppression physique)
   cancelledAt?: string;
@@ -291,6 +302,23 @@ export interface ErrorLogEntry {
   createdAt: string;
 }
 
+export interface CommissionSettlement {
+  id: string;
+  restaurant_id: string;
+  dayKey: string; // journée comptable réglée (YYYY-MM-DD)
+  salesBaseAmount: number; // assiette de calcul en FCFA
+  ratePercent: number; // ex. 5 pour 5 %
+  commissionAmount: number; // montant reversé en FCFA
+  orderCount: number;
+  status: 'paid';
+  paymentMethod: 'orange_money' | 'especes';
+  recipientName: string;
+  recipientPhone?: string;
+  reference?: string;
+  paidBy: string;
+  paidAt: string;
+}
+
 export interface OutboxOperation {
   id: string; // UUID unique pour rejouer sans doublon
   type:
@@ -299,6 +327,7 @@ export interface OutboxOperation {
     | 'CREATE_EXPENSE'
     | 'STOCK_MOVEMENT'
     | 'CLOSE_DAY'
+    | 'PAY_COMMISSION'
     | 'UPDATE_CONFIG';
   payloadSummary: string;
   createdAt: string;
@@ -325,6 +354,7 @@ export interface AppDatabase {
   expenses: Expense[];
   sessions: DailySession[];
   credits: CustomerCredit[];
+  commissions: CommissionSettlement[];
   notifications: AppNotification[];
   auditLogs: AuditLogEntry[];
   errorLogs: ErrorLogEntry[];
@@ -335,6 +365,8 @@ export interface AppDatabase {
     APP: number;
   };
   backups: BackupSnapshot[];
+  lastAppVersion?: string;
   lastWhatsappSummaryDayKey?: string;
+  lastCommissionReminderDayKey?: string;
   lastServerTimeIso: string;
 }

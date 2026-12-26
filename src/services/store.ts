@@ -10,6 +10,8 @@ import {
   getTodayDayKey,
 } from '../core/orders';
 import { buildEmptyDatabase } from '../core/seed';
+import { APP_VERSION, DB_SCHEMA_VERSION } from '../core/version';
+import { getServerNowIso } from './clock';
 import {
   clearPosIdb,
   loadDatabaseFromIdb,
@@ -20,6 +22,7 @@ import type {
   AppNotification,
   BackupSnapshot,
   Category,
+  CommissionSettlement,
   CustomerProfile,
   DailySession,
   Expense,
@@ -37,7 +40,7 @@ import type {
   StockMovementType,
 } from '../core/types';
 
-export const DB_SCHEMA_VERSION = 2;
+export { DB_SCHEMA_VERSION, getServerNowIso };
 export const STORAGE_DB_KEY = 'fasocaisse_db_v2';
 export const STORAGE_POS_DRAFT_KEY = 'fasocaisse_pos_draft_v2';
 export const STORAGE_CLIENT_PROFILE_KEY = 'fasocaisse_client_profile_v2';
@@ -45,32 +48,146 @@ export const STORAGE_CLIENT_CART_KEY = 'fasocaisse_client_cart_v2';
 export const STORAGE_CLIENT_DEVICE_ID_KEY = 'fasocaisse_client_device_id_v1';
 
 const CHANNEL_NAME = 'fasocaisse_sync_channel';
+const MAX_BACKUPS_KEPT = 10;
 let lastPersistedDb: AppDatabase | null = null;
 
 /**
  * H5 — Migrations numérotées sans perte de données lors des mises à jour.
+ * Crée automatiquement une sauvegarde « pre_update » avant tout changement de schéma
+ * ou de version applicative, et ne supprime jamais les ventes, produits ou comptes.
  */
 export function migrateDatabase(candidate: AppDatabase): AppDatabase {
-  let next: AppDatabase = { ...candidate };
-  if ((next.schemaVersion || 1) < 2) {
+  const originalSchema = candidate.schemaVersion || 1;
+  const originalAppVersion = candidate.lastAppVersion;
+  const needsMigration =
+    originalSchema < DB_SCHEMA_VERSION ||
+    (originalAppVersion !== undefined && originalAppVersion !== APP_VERSION) ||
+    !originalAppVersion;
+
+  if (!needsMigration) {
+    return candidate;
+  }
+
+  const nowIso = new Date().toISOString();
+  const existingBackups = Array.isArray(candidate.backups) ? candidate.backups : [];
+
+  // Sauvegarde automatique légère (sans imbriquer d'anciennes sauvegardes)
+  const snapshotPayload = { ...candidate, backups: [] };
+  const preUpdateBackup: BackupSnapshot | null =
+    originalSchema < DB_SCHEMA_VERSION ||
+    (originalAppVersion && originalAppVersion !== APP_VERSION)
+      ? {
+          id: `bkp-pre-${generateUuid().slice(0, 8)}`,
+          label: `Auto avant v${APP_VERSION} (schéma v${originalSchema})`,
+          kind: 'pre_update',
+          createdAt: nowIso,
+          dataJson: JSON.stringify(snapshotPayload),
+        }
+      : null;
+
+  let next: AppDatabase = {
+    ...candidate,
+    restaurant: {
+      ...candidate.restaurant,
+      name: candidate.restaurant.name?.trim() || 'Innova Group',
+      logoText: candidate.restaurant.logoText?.trim() || 'IG',
+      openingHoursLabel:
+        typeof candidate.restaurant.openingHoursLabel === 'string'
+          ? candidate.restaurant.openingHoursLabel
+          : '',
+      whatsappAutomatedEnabled: Boolean(candidate.restaurant.whatsappAutomatedEnabled),
+      commissionEnabled:
+        typeof candidate.restaurant.commissionEnabled === 'boolean'
+          ? candidate.restaurant.commissionEnabled
+          : true,
+      commissionRatePercent:
+        typeof candidate.restaurant.commissionRatePercent === 'number' &&
+        Number.isFinite(candidate.restaurant.commissionRatePercent)
+          ? candidate.restaurant.commissionRatePercent
+          : 5,
+      commissionCutoffTime:
+        typeof candidate.restaurant.commissionCutoffTime === 'string' &&
+        candidate.restaurant.commissionCutoffTime.trim()
+          ? candidate.restaurant.commissionCutoffTime.trim()
+          : '22:00',
+      commissionRecipientName:
+        typeof candidate.restaurant.commissionRecipientName === 'string' &&
+        candidate.restaurant.commissionRecipientName.trim()
+          ? candidate.restaurant.commissionRecipientName.trim()
+          : 'Innova Group',
+      commissionRecipientPhone:
+        typeof candidate.restaurant.commissionRecipientPhone === 'string'
+          ? candidate.restaurant.commissionRecipientPhone
+          : '',
+      businessDayCutoffEnabled:
+        typeof candidate.restaurant.businessDayCutoffEnabled === 'boolean'
+          ? candidate.restaurant.businessDayCutoffEnabled
+          : true,
+    },
+    users: Array.isArray(candidate.users) ? candidate.users : [],
+    categories: Array.isArray(candidate.categories) ? candidate.categories : [],
+    products: Array.isArray(candidate.products) ? candidate.products : [],
+    stockMovements: Array.isArray(candidate.stockMovements) ? candidate.stockMovements : [],
+    orders: Array.isArray(candidate.orders) ? candidate.orders : [],
+    heldOrders: Array.isArray(candidate.heldOrders) ? candidate.heldOrders : [],
+    expenses: Array.isArray(candidate.expenses) ? candidate.expenses : [],
+    sessions: Array.isArray(candidate.sessions) ? candidate.sessions : [],
+    credits: Array.isArray(candidate.credits) ? candidate.credits : [],
+    commissions: Array.isArray(candidate.commissions) ? candidate.commissions : [],
+    notifications: Array.isArray(candidate.notifications) ? candidate.notifications : [],
+    auditLogs: Array.isArray(candidate.auditLogs) ? candidate.auditLogs : [],
+    errorLogs: Array.isArray(candidate.errorLogs) ? candidate.errorLogs : [],
+    outbox: Array.isArray(candidate.outbox) ? candidate.outbox : [],
+    backups: preUpdateBackup
+      ? [preUpdateBackup, ...existingBackups].slice(0, MAX_BACKUPS_KEPT)
+      : existingBackups.slice(0, MAX_BACKUPS_KEPT),
+  };
+
+  if (originalSchema < 2) {
     next = {
       ...next,
       schemaVersion: 2,
-      restaurant: {
-        ...next.restaurant,
-        name: next.restaurant.name?.trim() || 'Innova Group',
-        logoText: next.restaurant.logoText?.trim() || 'IG',
-        whatsappAutomatedEnabled: Boolean(next.restaurant.whatsappAutomatedEnabled),
-      },
-      backups: Array.isArray(next.backups) ? next.backups : [],
-      outbox: Array.isArray(next.outbox) ? next.outbox : [],
-      credits: Array.isArray(next.credits) ? next.credits : [],
-      notifications: Array.isArray(next.notifications) ? next.notifications : [],
-      auditLogs: Array.isArray(next.auditLogs) ? next.auditLogs : [],
-      errorLogs: Array.isArray(next.errorLogs) ? next.errorLogs : [],
-      heldOrders: Array.isArray(next.heldOrders) ? next.heldOrders : [],
     };
   }
+
+  if (next.schemaVersion < 3) {
+    next = {
+      ...next,
+      schemaVersion: 3,
+      orders: next.orders.map((o) => ({
+        ...o,
+        paymentReconfirmCount:
+          typeof o.paymentReconfirmCount === 'number' ? o.paymentReconfirmCount : 0,
+      })),
+    };
+  }
+
+  if (next.schemaVersion < 4) {
+    next = {
+      ...next,
+      schemaVersion: 4,
+      commissions: Array.isArray(next.commissions) ? next.commissions : [],
+    };
+  }
+
+  next = {
+    ...next,
+    schemaVersion: DB_SCHEMA_VERSION,
+    lastAppVersion: APP_VERSION,
+    auditLogs: preUpdateBackup
+      ? [
+          {
+            id: `aud-mig-${generateUuid().slice(0, 8)}`,
+            restaurant_id: next.restaurant.restaurant_id,
+            action: 'Mise à jour automatique',
+            details: `Passage sans perte vers v${APP_VERSION} (schéma v${originalSchema} → v${DB_SCHEMA_VERSION}).`,
+            createdAt: nowIso,
+          },
+          ...next.auditLogs,
+        ].slice(0, 200)
+      : next.auditLogs,
+  };
+
   return next;
 }
 
@@ -192,7 +309,11 @@ export function loadDatabaseWithIntegrityCheck(): {
       return { db: buildEmptyDatabase(), corrupted: true };
     }
     const migrated = migrateDatabase(parsed);
-    lastPersistedDb = migrated;
+    if (migrated !== parsed) {
+      persistDatabase(migrated, false);
+    } else {
+      lastPersistedDb = migrated;
+    }
     return { db: migrated, corrupted: false };
   } catch {
     return { db: buildEmptyDatabase(), corrupted: true };
@@ -372,8 +493,8 @@ export function recordPosSale(
   db: AppDatabase,
   input: CreatePosSaleInput
 ): { db: AppDatabase; order: Order } {
-  const nowIso = new Date().toISOString();
-  const dayKey = getTodayDayKey(nowIso);
+  const nowIso = getServerNowIso();
+  const dayKey = getTodayDayKey(nowIso, db.restaurant);
   const nextSeq = db.counters[input.source] + 1;
   const ticketNumber = formatTicketNumber(input.source, nextSeq);
   const orderId = generateUuid();
@@ -472,8 +593,8 @@ export function recordClientOrder(
   db: AppDatabase,
   input: CreateClientOrderInput
 ): { db: AppDatabase; order: Order } {
-  const nowIso = new Date().toISOString();
-  const dayKey = getTodayDayKey(nowIso);
+  const nowIso = getServerNowIso();
+  const dayKey = getTodayDayKey(nowIso, db.restaurant);
   const nextSeq = db.counters.APP + 1;
   const ticketNumber = formatTicketNumber('APP', nextSeq);
   const orderId = generateUuid();
@@ -928,6 +1049,60 @@ export function reportClientRunningLate(db: AppDatabase, orderId: string): AppDa
   return next;
 }
 
+export function reconfirmClientPayment(
+  db: AppDatabase,
+  orderId: string,
+  referenceNote?: string
+): { db: AppDatabase; ok: boolean; count: number; reconfirmedAt: string; reference: string } {
+  const order = db.orders.find((o) => o.id === orderId);
+  const nowIso = new Date().toISOString();
+  if (!order || order.status !== 'en_attente_paiement') {
+    return { db, ok: false, count: order?.paymentReconfirmCount ?? 0, reconfirmedAt: nowIso, reference: '' };
+  }
+  const currentCount = order.paymentReconfirmCount ?? 0;
+  if (currentCount >= 10) {
+    return { db, ok: false, count: currentCount, reconfirmedAt: nowIso, reference: order.paymentReferenceNote || '' };
+  }
+
+  const nextCount = currentCount + 1;
+  const cleanRef = (referenceNote || '').trim().slice(0, 48);
+  const effectiveRef = cleanRef || order.paymentReferenceNote || '';
+
+  let next: AppDatabase = {
+    ...db,
+    orders: db.orders.map((o) => {
+      if (o.id !== orderId) return o;
+      const updatedPayments = effectiveRef
+        ? o.payments.map((p) =>
+            p.method === 'orange_money' && !p.confirmed
+              ? { ...p, reference: p.reference || effectiveRef }
+              : p
+          )
+        : o.payments;
+      return {
+        ...o,
+        payments: updatedPayments,
+        paymentRequestedAt: nowIso,
+        paymentReconfirmedAt: nowIso,
+        paymentReconfirmCount: nextCount,
+        ...(effectiveRef ? { paymentReferenceNote: effectiveRef } : {}),
+        updatedAt: nowIso,
+      };
+    }),
+  };
+
+  next = appendNotification(next, {
+    target: 'caisse',
+    orderId,
+    title: `Paiement reconfirmé · ${order.ticketNumber}`,
+    body: `${order.customerName || 'Le client'} confirme avoir payé${effectiveRef ? ` (réf. ${effectiveRef})` : ''}. Vérifiez la réception Orange Money.`,
+    severity: 'warning',
+    smsFallback: true,
+  });
+
+  return { db: next, ok: true, count: nextCount, reconfirmedAt: nowIso, reference: effectiveRef };
+}
+
 export function addStockMovement(
   db: AppDatabase,
   productId: string,
@@ -984,11 +1159,11 @@ export function addExpense(
   user: StaffUser,
   isOffline: boolean
 ): AppDatabase {
-  const nowIso = new Date().toISOString();
+  const nowIso = getServerNowIso();
   const expense: Expense = {
     id: generateUuid(),
     restaurant_id: db.restaurant.restaurant_id,
-    dayKey: getTodayDayKey(nowIso),
+    dayKey: getTodayDayKey(nowIso, db.restaurant),
     amount: Math.round(payload.amount),
     label: payload.label.trim(),
     category: payload.category,
@@ -1004,6 +1179,58 @@ export function addExpense(
   };
   next = queueOperation(next, 'CREATE_EXPENSE', `${expense.label} (${expense.amount} FCFA)`, isOffline);
   return next;
+}
+
+export function recordCommissionSettlement(
+  db: AppDatabase,
+  payload: {
+    dayKey: string;
+    salesBaseAmount: number;
+    ratePercent: number;
+    commissionAmount: number;
+    orderCount: number;
+    paymentMethod: 'orange_money' | 'especes';
+    reference?: string;
+  },
+  user: StaffUser,
+  isOffline: boolean
+): { db: AppDatabase; settlement: CommissionSettlement } {
+  const nowIso = getServerNowIso();
+  const settlement: CommissionSettlement = {
+    id: `comm-${payload.dayKey}-${generateUuid().slice(0, 8)}`,
+    restaurant_id: db.restaurant.restaurant_id,
+    dayKey: payload.dayKey,
+    salesBaseAmount: Math.max(0, Math.round(payload.salesBaseAmount)),
+    ratePercent: Math.max(0, Math.min(50, payload.ratePercent)),
+    commissionAmount: Math.max(0, Math.round(payload.commissionAmount)),
+    orderCount: Math.max(0, Math.round(payload.orderCount)),
+    status: 'paid',
+    paymentMethod: payload.paymentMethod,
+    recipientName: db.restaurant.commissionRecipientName || 'Innova Group',
+    recipientPhone: db.restaurant.commissionRecipientPhone?.trim() || undefined,
+    reference: payload.reference?.trim() || undefined,
+    paidBy: user.name,
+    paidAt: nowIso,
+  };
+
+  let next: AppDatabase = {
+    ...db,
+    commissions: [settlement, ...(db.commissions || [])],
+    lastCommissionReminderDayKey: payload.dayKey,
+  };
+  next = appendAudit(
+    next,
+    'Versement commission',
+    `${payload.dayKey} — ${settlement.commissionAmount} FCFA (${settlement.ratePercent}% sur ${settlement.salesBaseAmount} FCFA) via ${settlement.paymentMethod}${settlement.reference ? ` · Réf ${settlement.reference}` : ''}`,
+    user
+  );
+  next = queueOperation(
+    next,
+    'PAY_COMMISSION',
+    `Commission ${payload.dayKey} (${settlement.commissionAmount} FCFA)`,
+    isOffline
+  );
+  return { db: next, settlement };
 }
 
 export function openDailySession(

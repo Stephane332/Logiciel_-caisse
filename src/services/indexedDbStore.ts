@@ -1,5 +1,5 @@
 // C4 — Stockage transactionnel IndexedDB (via idb).
-// Écrit chaque vente / mouvement / dépense individuellement dans une transaction
+// Écrit chaque vente / mouvement / dépense / commission individuellement dans une transaction
 // atomique sans jamais réécrire toute la base localStorage à chaque opération.
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
@@ -9,6 +9,7 @@ import type {
   AuditLogEntry,
   BackupSnapshot,
   Category,
+  CommissionSettlement,
   CustomerCredit,
   DailySession,
   ErrorLogEntry,
@@ -23,7 +24,7 @@ import type {
 } from '../core/types';
 
 const IDB_NAME = 'innova_group_pos_db';
-const IDB_VERSION = 1;
+const IDB_VERSION = 2;
 
 interface PosIdbSchema extends DBSchema {
   meta: {
@@ -42,6 +43,7 @@ interface PosIdbSchema extends DBSchema {
   expenses: { key: string; value: Expense };
   sessions: { key: string; value: DailySession };
   credits: { key: string; value: CustomerCredit };
+  commissions: { key: string; value: CommissionSettlement };
   notifications: { key: string; value: AppNotification };
   auditLogs: { key: string; value: AuditLogEntry };
   errorLogs: { key: string; value: ErrorLogEntry };
@@ -70,6 +72,7 @@ export async function getPosIdb(): Promise<IDBPDatabase<PosIdbSchema> | null> {
         if (!db.objectStoreNames.contains('expenses')) db.createObjectStore('expenses', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('credits')) db.createObjectStore('credits', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('commissions')) db.createObjectStore('commissions', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('notifications')) db.createObjectStore('notifications', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('auditLogs')) db.createObjectStore('auditLogs', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('errorLogs')) db.createObjectStore('errorLogs', { keyPath: 'id' });
@@ -100,6 +103,7 @@ export async function syncDatabaseDeltaToIdb(prev: AppDatabase | null, next: App
     'expenses',
     'sessions',
     'credits',
+    'commissions',
     'notifications',
     'auditLogs',
     'errorLogs',
@@ -109,15 +113,32 @@ export async function syncDatabaseDeltaToIdb(prev: AppDatabase | null, next: App
 
   const tx = idb.transaction(storeNames, 'readwrite');
 
-  // Métadonnées légères
-  if (!prev || prev.schemaVersion !== next.schemaVersion || prev.restaurant !== next.restaurant || prev.counters !== next.counters || prev.lastServerTimeIso !== next.lastServerTimeIso) {
+  if (
+    !prev ||
+    prev.schemaVersion !== next.schemaVersion ||
+    prev.lastAppVersion !== next.lastAppVersion ||
+    prev.restaurant !== next.restaurant ||
+    prev.counters !== next.counters ||
+    prev.lastServerTimeIso !== next.lastServerTimeIso ||
+    prev.lastWhatsappSummaryDayKey !== next.lastWhatsappSummaryDayKey ||
+    prev.lastCommissionReminderDayKey !== next.lastCommissionReminderDayKey
+  ) {
     const meta = tx.objectStore('meta');
     await meta.put({ key: 'schemaVersion', value: next.schemaVersion });
+    if (next.lastAppVersion) {
+      await meta.put({ key: 'lastAppVersion', value: next.lastAppVersion });
+    }
     await meta.put({ key: 'restaurant', value: next.restaurant });
     await meta.put({ key: 'counters', value: next.counters });
     await meta.put({ key: 'lastServerTimeIso', value: next.lastServerTimeIso });
     if (next.lastWhatsappSummaryDayKey) {
       await meta.put({ key: 'lastWhatsappSummaryDayKey', value: next.lastWhatsappSummaryDayKey });
+    }
+    if (next.lastCommissionReminderDayKey) {
+      await meta.put({
+        key: 'lastCommissionReminderDayKey',
+        value: next.lastCommissionReminderDayKey,
+      });
     }
   }
 
@@ -159,6 +180,7 @@ export async function syncDatabaseDeltaToIdb(prev: AppDatabase | null, next: App
   await syncCollection('expenses', prev?.expenses, next.expenses);
   await syncCollection('sessions', prev?.sessions, next.sessions);
   await syncCollection('credits', prev?.credits, next.credits);
+  await syncCollection('commissions', prev?.commissions, next.commissions || []);
   await syncCollection('notifications', prev?.notifications, next.notifications);
   await syncCollection('auditLogs', prev?.auditLogs, next.auditLogs);
   await syncCollection('errorLogs', prev?.errorLogs, next.errorLogs);
@@ -175,9 +197,11 @@ export async function loadDatabaseFromIdb(): Promise<AppDatabase | null> {
   if (!restaurantRow?.value) return null;
 
   const schemaRow = await idb.get('meta', 'schemaVersion');
+  const appVerRow = await idb.get('meta', 'lastAppVersion');
   const countersRow = await idb.get('meta', 'counters');
   const lastServerRow = await idb.get('meta', 'lastServerTimeIso');
   const lastWaRow = await idb.get('meta', 'lastWhatsappSummaryDayKey');
+  const lastCommRow = await idb.get('meta', 'lastCommissionReminderDayKey');
 
   const [
     users,
@@ -189,6 +213,7 @@ export async function loadDatabaseFromIdb(): Promise<AppDatabase | null> {
     expenses,
     sessions,
     credits,
+    commissions,
     notifications,
     auditLogs,
     errorLogs,
@@ -204,6 +229,7 @@ export async function loadDatabaseFromIdb(): Promise<AppDatabase | null> {
     idb.getAll('expenses'),
     idb.getAll('sessions'),
     idb.getAll('credits'),
+    idb.objectStoreNames.contains('commissions') ? idb.getAll('commissions') : Promise.resolve([]),
     idb.getAll('notifications'),
     idb.getAll('auditLogs'),
     idb.getAll('errorLogs'),
@@ -213,6 +239,7 @@ export async function loadDatabaseFromIdb(): Promise<AppDatabase | null> {
 
   return {
     schemaVersion: typeof schemaRow?.value === 'number' ? schemaRow.value : 2,
+    lastAppVersion: typeof appVerRow?.value === 'string' ? appVerRow.value : undefined,
     restaurant: restaurantRow.value as RestaurantConfig,
     users,
     categories,
@@ -223,6 +250,7 @@ export async function loadDatabaseFromIdb(): Promise<AppDatabase | null> {
     expenses,
     sessions,
     credits,
+    commissions,
     notifications,
     auditLogs,
     errorLogs,
@@ -231,6 +259,8 @@ export async function loadDatabaseFromIdb(): Promise<AppDatabase | null> {
     backups,
     lastWhatsappSummaryDayKey:
       typeof lastWaRow?.value === 'string' ? lastWaRow.value : undefined,
+    lastCommissionReminderDayKey:
+      typeof lastCommRow?.value === 'string' ? lastCommRow.value : undefined,
     lastServerTimeIso:
       typeof lastServerRow?.value === 'string'
         ? lastServerRow.value

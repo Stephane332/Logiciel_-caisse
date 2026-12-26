@@ -70,7 +70,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'restaurantId', 'ownerUid', 'name', 'tagline', 'logoText',
-          'primaryColor', 'phone', 'address', 'heroImageUrl',
+          'primaryColor', 'phone', 'address', 'latitude', 'longitude', 'heroImageUrl',
           'openingHoursLabel', 'isOpen', 'deliveryFee',
           'deliveryEstimatedMinutes', 'cancelDelayMinutes',
           'firmReservationGraceMinutes', 'surgeMode', 'surgeExtraMinutes',
@@ -95,6 +95,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'tagline', 160) &&
         isValidOptionalString(data, 'phone', 30) &&
         isValidOptionalString(data, 'address', 160) &&
+        isValidOptionalNumber(data, 'latitude', -90, 90) &&
+        isValidOptionalNumber(data, 'longitude', -180, 180) &&
         isValidOptionalString(data, 'heroImageUrl', 512) &&
         isValidOptionalString(data, 'openingHoursLabel', 60) &&
         isValidOptionalString(data, 'orangeMoneyNumber', 30) &&
@@ -204,6 +206,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'orderId', 'restaurantId', 'ticketNumber', 'status',
           'pickupTimeIso', 'lateReported', 'soldToCounterCustomer',
+          'paymentReconfirmedAt', 'paymentReconfirmCount', 'paymentReferenceNote',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.orderId) && data.orderId == orderId &&
@@ -213,6 +216,9 @@ service cloud.firestore {
         data.lateReported is bool &&
         isValidOptionalString(data, 'pickupTimeIso', 40) &&
         isValidOptionalBool(data, 'soldToCounterCustomer') &&
+        isValidOptionalString(data, 'paymentReconfirmedAt', 40) &&
+        (!('paymentReconfirmCount' in data) || (data.paymentReconfirmCount is number && data.paymentReconfirmCount >= 0 && data.paymentReconfirmCount <= 10)) &&
+        isValidOptionalString(data, 'paymentReferenceNote', 60) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -253,6 +259,34 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCommission(data, restaurantId, commissionId) {
+      return data.keys().hasAll([
+          'id', 'restaurantId', 'dayKey', 'salesBaseAmount', 'ratePercent',
+          'commissionAmount', 'orderCount', 'status', 'paymentMethod',
+          'recipientName', 'paidBy', 'paidAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'restaurantId', 'dayKey', 'salesBaseAmount', 'ratePercent',
+          'commissionAmount', 'orderCount', 'status', 'paymentMethod',
+          'recipientName', 'recipientPhone', 'reference', 'paidBy', 'paidAt', 'createdAt'
+        ]) &&
+        isValidId(data.id) && data.id == commissionId &&
+        isValidId(data.restaurantId) && data.restaurantId == restaurantId &&
+        isValidDayKey(data.dayKey) &&
+        data.salesBaseAmount is number && data.salesBaseAmount >= 0 && data.salesBaseAmount <= 500000000 &&
+        data.ratePercent is number && data.ratePercent >= 0 && data.ratePercent <= 50 &&
+        data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= 100000000 &&
+        data.orderCount is number && data.orderCount >= 0 && data.orderCount <= 100000 &&
+        data.status == 'paid' &&
+        data.paymentMethod in ['orange_money', 'especes'] &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 80 &&
+        isValidOptionalString(data, 'recipientPhone', 30) &&
+        isValidOptionalString(data, 'reference', 60) &&
+        data.paidBy is string && data.paidBy.size() >= 1 && data.paidBy.size() <= 80 &&
+        data.paidAt is string && data.paidAt.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
     // --- /admins/{uid} ---
     match /admins/{uid} {
       allow get: if isVerifiedEmail() && isValidId(uid) && request.auth.uid == uid;
@@ -288,8 +322,8 @@ service cloud.firestore {
             // Action: mise à jour des réglages / identité / mode affluence
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'tagline', 'logoText', 'primaryColor', 'phone', 'address',
-              'heroImageUrl', 'openingHoursLabel', 'isOpen', 'deliveryFee',
-              'deliveryEstimatedMinutes', 'cancelDelayMinutes',
+              'latitude', 'longitude', 'heroImageUrl', 'openingHoursLabel', 'isOpen',
+              'deliveryFee', 'deliveryEstimatedMinutes', 'cancelDelayMinutes',
               'firmReservationGraceMinutes', 'surgeMode', 'surgeExtraMinutes',
               'orangeMoneyNumber', 'orangeMoneyMerchantCode', 'ussdTemplate',
               'prepaymentMode', 'depositPercent', 'heartbeatAt', 'updatedAt'
@@ -447,6 +481,15 @@ service cloud.firestore {
               incoming().lateReported == true &&
               !(existing().status in ['remise', 'annulee']) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['lateReported', 'pickupTimeIso', 'updatedAt'])
+            ) ||
+            (
+              // Client reconfirmant son paiement Orange Money (max 10 relances, sans modifier le statut)
+              existing().status == 'en_attente_paiement' &&
+              incoming().status == 'en_attente_paiement' &&
+              incoming().paymentReconfirmCount is number &&
+              incoming().paymentReconfirmCount <= 10 &&
+              (!('paymentReconfirmCount' in existing()) || incoming().paymentReconfirmCount == existing().paymentReconfirmCount + 1) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['paymentReconfirmedAt', 'paymentReconfirmCount', 'paymentReferenceNote', 'updatedAt'])
             )
           );
 
@@ -495,7 +538,6 @@ service cloud.firestore {
             isAdmin() ||
             (
               isRestaurantOwner(restaurantId) &&
-              existing().status == 'open' &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'status', 'countedCash', 'expectedCash', 'cashGap',
                 'gapReason', 'closedBy', 'updatedAt'
@@ -504,6 +546,97 @@ service cloud.firestore {
           );
 
         allow delete: if false;
+      }
+
+      // --- Mouvements de stock ---
+      match /stockMovements/{movementId} {
+        allow get: if isValidId(restaurantId) && isValidId(movementId) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow list: if (isAdmin() || isRestaurantOwner(restaurantId)) &&
+          resource.data.restaurantId == restaurantId;
+
+        allow create: if isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(movementId) &&
+          incoming().id == movementId &&
+          incoming().restaurantId == restaurantId &&
+          incoming().productId is string && incoming().productId.size() <= 128 &&
+          incoming().type in ['initial', 'restock', 'sale', 'cancellation', 'correction'] &&
+          incoming().quantityDelta is number &&
+          incoming().quantityDelta >= -100000 && incoming().quantityDelta <= 100000 &&
+          isValidOptionalString(incoming(), 'note', 200) &&
+          isValidOptionalString(incoming(), 'orderId', 128) &&
+          isValidOptionalString(incoming(), 'userId', 128) &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+
+        allow update, delete: if false;
+      }
+
+      // --- Avoirs clients ---
+      match /credits/{creditId} {
+        allow get: if isValidId(restaurantId) && isValidId(creditId) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow list: if (isAdmin() || isRestaurantOwner(restaurantId)) &&
+          resource.data.restaurantId == restaurantId;
+
+        allow create: if isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(creditId) &&
+          incoming().id == creditId &&
+          incoming().restaurantId == restaurantId &&
+          incoming().customerDeviceId is string && incoming().customerDeviceId.size() <= 128 &&
+          isValidOptionalString(incoming(), 'customerPhone', 30) &&
+          incoming().amountDelta is number &&
+          incoming().amountDelta >= -50000000 && incoming().amountDelta <= 50000000 &&
+          incoming().reason is string && incoming().reason.size() <= 200 &&
+          isValidOptionalString(incoming(), 'orderId', 128) &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+
+        allow update, delete: if false;
+      }
+
+      // --- Journal d'audit ---
+      match /auditLogs/{logId} {
+        allow get: if isValidId(restaurantId) && isValidId(logId) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow list: if (isAdmin() || isRestaurantOwner(restaurantId)) &&
+          resource.data.restaurantId == restaurantId;
+
+        allow create: if isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(logId) &&
+          incoming().id == logId &&
+          incoming().restaurantId == restaurantId &&
+          incoming().action is string && incoming().action.size() >= 1 && incoming().action.size() <= 80 &&
+          incoming().details is string && incoming().details.size() <= 400 &&
+          isValidOptionalString(incoming(), 'userId', 128) &&
+          isValidOptionalString(incoming(), 'userName', 80) &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+
+        allow update, delete: if false;
+      }
+
+      // --- Alertes serveur (ex. paiement en attente > 5 min) ---
+      match /alerts/{alertId} {
+        allow get: if isValidId(restaurantId) && isValidId(alertId) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow list: if (isAdmin() || isRestaurantOwner(restaurantId)) &&
+          resource.data.restaurantId == restaurantId;
+        allow create, update, delete: if false;
+      }
+
+      // --- Versements de commission quotidiens (immuables, propriétaire/admin) ---
+      match /commissions/{commissionId} {
+        allow get: if isValidId(restaurantId) && isValidId(commissionId) &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow list: if (isAdmin() || isRestaurantOwner(restaurantId)) &&
+          resource.data.restaurantId == restaurantId;
+        allow create: if isVerifiedEmail() &&
+          isValidId(restaurantId) && isValidId(commissionId) &&
+          isValidCommission(incoming(), restaurantId, commissionId) &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || isRestaurantOwner(restaurantId));
+        allow update, delete: if false;
       }
     }
   }

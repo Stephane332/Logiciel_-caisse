@@ -87,7 +87,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
       <button
         type="button"
         onClick={install}
-        className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#E6DFD5] bg-white px-3 text-sm font-medium text-[#1F1B16] transition hover:bg-[#F2EDE6] whitespace-nowrap shrink-0 dark:border-[#3A3228] dark:bg-[#231F19] dark:text-[#F5F1EB] dark:hover:bg-[#2D271F] ${
+        className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--surface-muted)] ${
           compact ? 'text-xs' : ''
         }`}
       >
@@ -103,7 +103,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#E6DFD5] bg-white px-3 text-sm font-medium text-[#1F1B16] transition hover:bg-[#F2EDE6] whitespace-nowrap shrink-0 dark:border-[#3A3228] dark:bg-[#231F19] dark:text-[#F5F1EB]"
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--surface-muted)]"
         >
           <Download className="h-4 w-4" aria-hidden="true" />
           <span>Installer</span>
@@ -114,23 +114,23 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             role="dialog"
             aria-modal="true"
             aria-labelledby="ios-install-title"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
           >
-            <div className="w-full max-w-sm rounded-2xl border border-[#E6DFD5] bg-white p-6 dark:border-[#3A3228] dark:bg-[#231F19]">
+            <div className="w-full max-w-sm rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-elevated">
               <div className="flex items-start justify-between gap-4">
-                <h2 id="ios-install-title" className="text-lg font-bold text-[#1F1B16] dark:text-[#F5F1EB]">
+                <h2 id="ios-install-title" className="text-lg font-bold text-[var(--text-primary)]">
                   Installer sur iPhone
                 </h2>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2 text-sm text-[#6B645C] hover:bg-[#F2EDE6] dark:text-[#B8AFA5] dark:hover:bg-[#2D271F]"
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                   <span>Fermer</span>
                 </button>
               </div>
-              <ol className="mt-4 space-y-2 text-sm leading-relaxed text-[#6B645C] dark:text-[#B8AFA5]">
+              <ol className="mt-4 space-y-2 text-sm leading-relaxed text-[var(--text-secondary)]">
                 <li>1. Appuyez sur le bouton Partager dans Safari.</li>
                 <li>2. Choisissez Sur l’écran d’accueil.</li>
                 <li>3. Validez pour retrouver le menu même hors ligne.</li>
@@ -152,7 +152,7 @@ export const OfflineIndicator: React.FC<{ forcedOffline?: boolean }> = ({ forced
   return (
     <div
       role="status"
-      className="flex items-center justify-center gap-2 border-b border-[#F59F00]/40 bg-[#F59F00]/15 px-4 py-2 text-sm font-medium text-[#8B5900] dark:bg-[#F59F00]/20 dark:text-[#FFD27D]"
+      className="flex items-center justify-center gap-2 border-b border-[var(--status-warning)]/35 bg-[var(--status-warning)]/14 px-4 py-2 text-sm font-semibold text-[var(--status-warning)]"
     >
       <span>Hors ligne — menu en cache affiché.</span>
     </div>

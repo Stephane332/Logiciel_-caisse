@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Ban, Download, Printer, Search, X } from 'lucide-react';
+import { Ban, Check, Copy, Download, ExternalLink, Printer, QrCode, Search, X } from 'lucide-react';
 import { hasPermission } from '../core/auth';
 import { formatFcfa } from '../core/money';
 import { orderStatusLabel, orderTypeLabel } from '../core/orders';
-import { buildReceiptText } from '../core/receipt';
+import { buildDigitalReceiptUrl, buildReceiptText } from '../core/receipt';
 import type { AppDatabase, Order, StaffUser } from '../core/types';
 import { exportOrdersHistoryCsv } from '../services/exports';
+import { QrCodeImg } from '../components/QrCodeImg';
 import { InlineAlert, StatusLabel } from '../components/StatusLabel';
 
 interface PosHistoryViewProps {
@@ -23,6 +24,8 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
   const [sourceFilter, setSourceFilter] = useState<'all' | 'PC' | 'TEL' | 'APP'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'valid' | 'annulee'>('all');
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+  const [receiptTab, setReceiptTab] = useState<'ticket' | 'qr'>('qr');
+  const [copiedLink, setCopiedLink] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -177,11 +180,15 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setReceiptOrder(o)}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] dark:text-[var(--text-primary)]"
+                        onClick={() => {
+                          setReceiptTab('qr');
+                          setCopiedLink(false);
+                          setReceiptOrder(o);
+                        }}
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
                       >
-                        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Ticket</span>
+                        <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Reçu & QR</span>
                       </button>
                       {canCancel && o.status !== 'annulee' && (() => {
                         const orderDayClosed = db.sessions.some(
@@ -217,38 +224,123 @@ export const PosHistoryView: React.FC<PosHistoryViewProps> = ({
         </div>
       )}
 
-      {receiptOrder && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] p-6 bg-[var(--surface-card)]">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-[var(--text-primary)]">
-                Réimpression · {receiptOrder.ticketNumber}
-              </h3>
+      {receiptOrder && (() => {
+        const receiptUrl = buildDigitalReceiptUrl(receiptOrder, db.restaurant);
+        return (
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]">
+            <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-elevated">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-[var(--text-primary)]">
+                  Reçu · {receiptOrder.ticketNumber}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setReceiptOrder(null)}
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  <span>Fermer</span>
+                </button>
+              </div>
+
+              <div className="mt-4 flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-1">
+                <button
+                  type="button"
+                  onClick={() => setReceiptTab('qr')}
+                  className={`flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg text-[13px] font-bold transition ${
+                    receiptTab === 'qr'
+                      ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
+                  <span>QR Numérique</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReceiptTab('ticket')}
+                  className={`flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg text-[13px] font-bold transition ${
+                    receiptTab === 'ticket'
+                      ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Printer className="h-4 w-4" aria-hidden="true" />
+                  <span>Ticket texte</span>
+                </button>
+              </div>
+
+              {receiptTab === 'qr' && (
+                <div className="mt-4 flex flex-col items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-5 text-center">
+                  <QrCodeImg
+                    value={receiptUrl}
+                    size={200}
+                    alt={`QR Reçu ${receiptOrder.ticketNumber}`}
+                  />
+                  <p className="mt-3 text-[13px] font-semibold text-[var(--text-primary)]">
+                    À scanner par le client pour afficher son reçu numérique
+                  </p>
+                  <div className="mt-3 flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+                        try {
+                          await navigator.clipboard.writeText(receiptUrl);
+                          setCopiedLink(true);
+                          window.setTimeout(() => setCopiedLink(false), 2000);
+                        } catch {
+                          // Ignoré
+                        }
+                      }}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[12.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                    >
+                      {copiedLink ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-[var(--status-success)]" aria-hidden="true" />
+                          <span>Lien copié</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Copier le lien</span>
+                        </>
+                      )}
+                    </button>
+                    <a
+                      href={receiptUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[12.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Aperçu reçu</span>
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              <div
+                id="printable-area"
+                className={`${receiptTab === 'ticket' ? 'mt-4 block' : 'hidden print:block'} rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4`}
+              >
+                <pre className="whitespace-pre-wrap font-mono-num text-[14px] leading-relaxed text-[var(--text-primary)]">
+                  {buildReceiptText(receiptOrder, db.restaurant)}
+                </pre>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setReceiptOrder(null)}
-                className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--border-subtle)]"
+                onClick={() => window.print()}
+                className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] px-4 text-sm font-bold text-[var(--ink-inverse)]"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-                <span>Fermer</span>
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>Imprimer / PDF</span>
               </button>
             </div>
-            <div id="printable-area" className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4 ">
-              <pre className="whitespace-pre-wrap font-mono-num text-[14px] leading-relaxed text-[var(--text-primary)]">
-                {buildReceiptText(receiptOrder, db.restaurant)}
-              </pre>
-            </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] px-4 text-sm font-bold text-[var(--surface-card)]"
-            >
-              <Printer className="h-4 w-4" aria-hidden="true" />
-              <span>Imprimer / PDF</span>
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {cancelTarget && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">

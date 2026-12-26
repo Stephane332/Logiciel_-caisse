@@ -142,10 +142,10 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
             <button
               type="button"
               onClick={() => setTab('products')}
-              className={`min-h-[40px] rounded-lg px-3 text-sm font-semibold ${
+              className={`min-h-[40px] rounded-lg px-3 text-sm font-semibold transition ${
                 tab === 'products'
-                  ? 'bg-[var(--text-primary)] text-[var(--surface-canvas)]'
-                  : 'text-[var(--text-secondary)]'
+                  ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Produits ({menuProducts.length})
@@ -153,10 +153,10 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
             <button
               type="button"
               onClick={() => setTab('movements')}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition ${
                 tab === 'movements'
-                  ? 'bg-[var(--text-primary)] text-[var(--surface-canvas)]'
-                  : 'text-[var(--text-secondary)]'
+                  ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />

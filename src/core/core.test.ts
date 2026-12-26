@@ -8,6 +8,17 @@ import {
 } from './money';
 import { buildOrangeMoneyUssd } from './ussd';
 import {
+  buildDirectionsUrl,
+  cardinalDirectionFr,
+  computeBearingDegrees,
+  computeDistanceMeters,
+  computeRelativeHeadingDegrees,
+  estimateTravelMinutes,
+  formatDistance,
+  isValidCoords,
+  parseLatLngPair,
+} from './geo';
+import {
   PIN_MAX_FAILED_ATTEMPTS,
   createEmptyPinLockout,
   hashPin,
@@ -22,6 +33,8 @@ import {
   getServerNowIso,
   resetClockOffsetForTest,
 } from '../services/clock';
+import { migrateDatabase } from '../services/store';
+import { APP_VERSION, DB_SCHEMA_VERSION } from './version';
 import {
   computeMovementStock,
   detectNegativeStockConflicts,
@@ -33,10 +46,12 @@ import {
   detectPriceChanges,
   evaluatePrepaymentRequirement,
   formatTicketNumber,
+  getBusinessDayKey,
   getReservationPhase,
   isPaymentPendingAlertOverdue,
   isPickupTimeValid,
   isRestaurantResponding,
+  isTimeAtOrAfterHHMM,
   validateBurkinaPhone,
 } from './orders';
 import {
@@ -46,9 +61,15 @@ import {
   computeExpectedCash,
   findOpenPreviousDay,
 } from './closing';
-import { buildReceiptText } from './receipt';
+import { computeCommissionAmount, getDayCommissionStatus } from './commission';
+import {
+  buildDigitalReceiptUrl,
+  buildReceiptText,
+  encodeDigitalReceiptToken,
+  parseDigitalReceiptToken,
+} from './receipt';
 import { buildSeedDatabase } from './seed';
-import type { Order, StockMovement } from './types';
+import type { CommissionSettlement, Order, StockMovement } from './types';
 
 test('money: integer FCFA formatting and change calculation', () => {
   assert.equal(formatFcfa(2500), '2 500 FCFA');
@@ -451,6 +472,7 @@ test('closing: 200 simulated sales with cancellations produce exact totals to th
   const wa = buildWhatsappDailySummary(summary, {
     name: 'La Terrasse Grill',
     whatsappOwnerNumber: '22670451289',
+    commissionRecipientName: 'Innova Group',
   });
   assert.equal(wa.text.toLowerCase().includes('bénéfice'), false);
   assert.equal(wa.text.includes('Solde du jour'), true);
@@ -739,3 +761,183 @@ test('sellOrderToCounterCustomer: creates customer credit only for confirmed non
   const receipt = buildReceiptText(paidAppOrder, db.restaurant);
   assert.ok(receipt.includes('Sans oignon'));
 });
+
+test('geo: Haversine distance, bearing, relative compass angle, and coordinate parsing', () => {
+  // Ouahigouya (13.5718, -2.4216) -> point ~1.11 km plein Nord
+  const dNorth = computeDistanceMeters(13.5718, -2.4216, 13.5818, -2.4216);
+  assert.ok(dNorth > 1100 && dNorth < 1125, `unexpected distance ${dNorth}`);
+  assert.equal(Math.round(computeBearingDegrees(13.5718, -2.4216, 13.5818, -2.4216)), 0);
+  assert.equal(cardinalDirectionFr(0), 'Nord');
+  assert.equal(cardinalDirectionFr(45), 'Nord-Est');
+  assert.equal(cardinalDirectionFr(90), 'Est');
+  assert.equal(cardinalDirectionFr(180), 'Sud');
+  assert.equal(cardinalDirectionFr(270), 'Ouest');
+
+  // Si le restaurant est à l'Est (90°) et que le téléphone pointe vers le Nord (0°), la flèche pointe à droite (90°)
+  assert.equal(Math.round(computeRelativeHeadingDegrees(90, 0)), 90);
+  // Si le téléphone tourne vers l'Est (90°), la flèche pointe tout droit devant (0°)
+  assert.equal(Math.round(computeRelativeHeadingDegrees(90, 90)), 0);
+  // Si le téléphone tourne vers le Sud (180°), la flèche pointe à gauche (270°)
+  assert.equal(Math.round(computeRelativeHeadingDegrees(90, 180)), 270);
+
+  assert.equal(formatDistance(84.4), '84 m');
+  assert.equal(formatDistance(1420), '1,4 km');
+  assert.equal(formatDistance(12400), '12 km');
+
+  const eta = estimateTravelMinutes(1500);
+  assert.equal(eta.walkMinutes, 20);
+  assert.equal(eta.driveMinutes, 4);
+
+  assert.equal(isValidCoords(0, 0), false);
+  assert.equal(isValidCoords(95, 0), false);
+  assert.equal(isValidCoords(13.5718, -2.4216), true);
+
+  assert.deepEqual(parseLatLngPair('13.5718, -2.4216'), {
+    latitude: 13.5718,
+    longitude: -2.4216,
+  });
+  assert.deepEqual(parseLatLngPair('13,5718 ; -2,4216'), {
+    latitude: 13.5718,
+    longitude: -2.4216,
+  });
+  assert.equal(parseLatLngPair('invalid'), null);
+
+  assert.equal(
+    buildDirectionsUrl(13.5718, -2.4216),
+    'https://www.google.com/maps/dir/?api=1&destination=13.5718,-2.4216'
+  );
+});
+
+test('migration: upgrades v2 database to v3 without losing any data and creates pre_update backup', () => {
+  const seed = buildSeedDatabase('2026-12-26T12:00:00.000Z');
+  const legacyV2 = {
+    ...seed,
+    schemaVersion: 2,
+    lastAppVersion: '2.0.0',
+    orders: seed.orders.map((o) => {
+      const copy = { ...o };
+      delete copy.paymentReconfirmCount;
+      return copy;
+    }),
+    backups: [],
+  };
+
+  const migrated = migrateDatabase(legacyV2);
+  assert.equal(migrated.schemaVersion, DB_SCHEMA_VERSION);
+  assert.equal(migrated.lastAppVersion, APP_VERSION);
+  // Toutes les données métier sont intégralement conservées
+  assert.equal(migrated.orders.length, legacyV2.orders.length);
+  assert.equal(migrated.products.length, legacyV2.products.length);
+  assert.equal(migrated.users.length, legacyV2.users.length);
+  assert.equal(migrated.restaurant.latitude, 13.5718);
+  assert.equal(migrated.restaurant.longitude, -2.4216);
+  // Sauvegarde automatique pre_update créée avant migration
+  assert.ok(migrated.backups.length >= 1);
+  assert.equal(migrated.backups[0].kind, 'pre_update');
+  // Champs nouveaux initialisés proprement
+  assert.equal(migrated.orders[0].paymentReconfirmCount, 0);
+  // Idempotence : relancer la migration ne duplique pas les sauvegardes
+  const migratedAgain = migrateDatabase(migrated);
+  assert.equal(migratedAgain, migrated);
+});
+
+test('commission: proportional 5% rate (50 F / 1000 F) and drawer cash coherence', () => {
+  assert.equal(computeCommissionAmount(1000, 5), 50);
+  assert.equal(computeCommissionAmount(2000, 5), 100);
+  assert.equal(computeCommissionAmount(2500, 5), 125);
+  assert.equal(computeCommissionAmount(3000, 5), 150);
+  assert.equal(computeCommissionAmount(5000, 5), 250);
+  assert.equal(computeCommissionAmount(10000, 5), 500);
+  assert.equal(computeCommissionAmount(10500, 5), 525);
+  assert.equal(computeCommissionAmount(0, 5), 0);
+
+  const dayKey = '2026-12-26';
+  const db = buildSeedDatabase('2026-12-26T14:00:00.000Z');
+  // Seed has 10 500 FCFA valid sales (5000 cash + 5500 OM), 25 000 float, 4 500 cash expense
+  const beforeSettlement = computeDaySummary(
+    dayKey,
+    db.orders,
+    db.expenses,
+    db.sessions[0],
+    [],
+    db.restaurant
+  );
+  assert.equal(beforeSettlement.grossTotal, 10500);
+  assert.equal(beforeSettlement.commissionExpected, 525);
+  assert.equal(beforeSettlement.commissionRemaining, 525);
+  assert.equal(beforeSettlement.commissionSettled, false);
+  assert.equal(beforeSettlement.expectedCash, 25000 + 5000 - 4500);
+
+  const cashSettlement: CommissionSettlement = {
+    id: 'comm-1',
+    restaurant_id: db.restaurant.restaurant_id,
+    dayKey,
+    salesBaseAmount: 10500,
+    ratePercent: 5,
+    commissionAmount: 525,
+    orderCount: 2,
+    status: 'paid',
+    paymentMethod: 'especes',
+    recipientName: 'Innova Group',
+    paidBy: 'Awa Ouédraogo',
+    paidAt: '2026-12-26T22:02:00.000Z',
+  };
+
+  const afterCashSettlement = computeDaySummary(
+    dayKey,
+    db.orders,
+    db.expenses,
+    db.sessions[0],
+    [cashSettlement],
+    db.restaurant
+  );
+  assert.equal(afterCashSettlement.commissionPaid, 525);
+  assert.equal(afterCashSettlement.commissionRemaining, 0);
+  assert.equal(afterCashSettlement.commissionSettled, true);
+  assert.equal(afterCashSettlement.expectedCash, 25000 + 5000 - 4500 - 525);
+  assert.equal(
+    afterCashSettlement.netAfterExpensesAndCommission,
+    afterCashSettlement.dayBalance - 525
+  );
+
+  // Payment via Orange Money leaves cash drawer untouched
+  const omStatus = getDayCommissionStatus(
+    dayKey,
+    10500,
+    2,
+    [{ ...cashSettlement, paymentMethod: 'orange_money' }],
+    db.restaurant
+  );
+  assert.equal(omStatus.cashPaidAmount, 0);
+  assert.equal(omStatus.orangeMoneyPaidAmount, 525);
+});
+
+test('business day 22h cutoff: sales at >= 22:00 roll over cleanly to next business day', () => {
+  assert.equal(getBusinessDayKey('2026-12-26T21:59:59.000Z', '22:00', true), '2026-12-26');
+  assert.equal(getBusinessDayKey('2026-12-26T22:00:00.000Z', '22:00', true), '2026-12-27');
+  assert.equal(getBusinessDayKey('2026-12-27T01:45:00.000Z', '22:00', true), '2026-12-27');
+  assert.equal(getBusinessDayKey('2026-12-31T22:30:00.000Z', '22:00', true), '2027-01-01');
+  assert.equal(getBusinessDayKey('2026-12-26T22:30:00.000Z', '22:00', false), '2026-12-26');
+  assert.equal(isTimeAtOrAfterHHMM('2026-12-26T21:59:00.000Z', '22:00'), false);
+  assert.equal(isTimeAtOrAfterHHMM('2026-12-26T22:00:00.000Z', '22:00'), true);
+});
+
+test('digital QR receipt: encodes, decodes safely, and rejects tampered or malformed tokens', () => {
+  const db = buildSeedDatabase('2026-12-26T14:00:00.000Z');
+  const order = db.orders[0];
+  const url = buildDigitalReceiptUrl(order, db.restaurant, 'https://fasocaisse.app');
+  assert.ok(url.includes('receipt='));
+  const token = encodeDigitalReceiptToken(order, db.restaurant);
+  const parsed = parseDigitalReceiptToken(token);
+  assert.ok(parsed);
+  assert.equal(parsed.ticketNumber, order.ticketNumber);
+  assert.equal(parsed.total, order.total);
+  assert.equal(parsed.lines.length, order.lines.length);
+  assert.equal(parsed.restaurantName, db.restaurant.name);
+
+  assert.equal(parseDigitalReceiptToken('not-valid-base64!!!'), null);
+  assert.equal(parseDigitalReceiptToken('x'.repeat(5000)), null);
+});
+
+
+

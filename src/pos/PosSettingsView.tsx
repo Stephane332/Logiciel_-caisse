@@ -1,30 +1,48 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Bell,
+  BellOff,
   Database,
   Download,
+  ExternalLink,
   Flame,
+  LocateFixed,
+  MapPin,
   Moon,
   Printer,
+  RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
   Smartphone,
   Sun,
+  Trash2,
   UserPlus,
   Wand2,
 } from 'lucide-react';
 import { hasPermission, roleLabel } from '../core/auth';
+import { computeCommissionAmount, normalizeCommissionRate } from '../core/commission';
+import { buildMapsPinUrl, buildOsmEmbedUrl, isValidCoords, parseLatLngPair, roundCoord } from '../core/geo';
 import { buildOrangeMoneyUssd } from '../core/ussd';
+import { APP_VERSION, DB_SCHEMA_VERSION } from '../core/version';
 import type { AppDatabase, BackupSnapshot, RestaurantConfig, Role, StaffUser } from '../core/types';
 import { exportDatabaseBackupJson } from '../services/exports';
+import {
+  getPushSubscriptionStatus,
+  subscribeDeviceToWebPush,
+  unsubscribeDeviceFromWebPush,
+} from '../services/pushClient';
+import { checkForAppUpdate } from '../components/AppUpdateBanner';
 import { InlineAlert, StatusLabel } from '../components/StatusLabel';
 import { LegalPrivacyModal, type LegalTab } from '../components/LegalPrivacyModal';
 
 interface PosSettingsViewProps {
   db: AppDatabase;
   currentUser: StaffUser;
-  batteryLowSimulated: boolean;
-  onToggleBatteryLow: () => void;
+  posDeviceId: string;
+  isOnline: boolean;
+  batteryLevel: number | null;
+  batteryCharging: boolean | null;
   onUpdateConfig: (patch: Partial<RestaurantConfig>) => void;
   onSaveUser: (payload: {
     id?: string;
@@ -37,8 +55,6 @@ interface PosSettingsViewProps {
   onRestoreBackup: (snapshot: BackupSnapshot) => void;
   onSwitchWriterDevice: (device: 'PC' | 'TEL') => void;
   onOpenWizard: () => void;
-  onSimulateHeartbeatLoss: () => void;
-  onRestoreHeartbeat: () => void;
   onOpenSharePwa?: () => void;
   onResetToEmpty?: () => void;
 }
@@ -46,16 +62,16 @@ interface PosSettingsViewProps {
 export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
   db,
   currentUser,
-  batteryLowSimulated,
-  onToggleBatteryLow,
+  posDeviceId,
+  isOnline,
+  batteryLevel,
+  batteryCharging,
   onUpdateConfig,
   onSaveUser,
   onCreateBackup,
   onRestoreBackup,
   onSwitchWriterDevice,
   onOpenWizard,
-  onSimulateHeartbeatLoss,
-  onRestoreHeartbeat,
   onOpenSharePwa,
   onResetToEmpty,
 }) => {
@@ -72,6 +88,90 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
   const [newUserRole, setNewUserRole] = useState<Exclude<Role, 'client'>>('caissier');
   const [newUserPin, setNewUserPin] = useState('');
   const [activeTab, setActiveTab] = useState<'general' | 'payments' | 'users' | 'system'>('general');
+  const [gpsStatus, setGpsStatus] = useState<{ tone: 'info' | 'success' | 'danger'; text: string } | null>(null);
+  const [capturingGps, setCapturingGps] = useState(false);
+  const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getPushSubscriptionStatus().then((st) => {
+      setPushSubscribed(st.subscribed || st.permission === 'granted');
+    });
+  }, []);
+
+  const handleTogglePosPush = async () => {
+    setPushBusy(true);
+    setPushMsg(null);
+    if (pushSubscribed) {
+      await unsubscribeDeviceFromWebPush();
+      setPushSubscribed(false);
+      setPushMsg('Notifications push désactivées sur ce poste.');
+    } else {
+      const res = await subscribeDeviceToWebPush({
+        restaurantId: db.restaurant.restaurant_id,
+        role: 'pos',
+        deviceId: posDeviceId,
+      });
+      setPushSubscribed(res.permission === 'granted');
+      setPushMsg(res.message);
+    }
+    setPushBusy(false);
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateCheckMsg(null);
+    const res = await checkForAppUpdate();
+    setCheckingUpdate(false);
+    if (res === 'available') {
+      setUpdateCheckMsg('Nouvelle version prête ! Utilisez le bandeau en haut de l’écran pour mettre à jour sans perte de données.');
+    } else if (res === 'up_to_date') {
+      setUpdateCheckMsg(`Logiciel à jour (v${APP_VERSION}, schéma base v${DB_SCHEMA_VERSION}).`);
+    } else {
+      setUpdateCheckMsg(`Version v${APP_VERSION} (schéma v${DB_SCHEMA_VERSION}). Les mises à jour à distance s’appliquent dès qu’une nouvelle version est publiée.`);
+    }
+  };
+
+  const hasValidCoords = isValidCoords(form.latitude, form.longitude);
+
+  const handleCaptureRestaurantGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus({
+        tone: 'danger',
+        text: 'GPS non disponible sur ce poste. Collez les coordonnées manuellement ci-dessous.',
+      });
+      return;
+    }
+    setCapturingGps(true);
+    setGpsStatus({ tone: 'info', text: 'Localisation haute précision en cours…' });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = roundCoord(pos.coords.latitude);
+        const lng = roundCoord(pos.coords.longitude);
+        const acc = Math.round(pos.coords.accuracy || 0);
+        setForm((prev) => ({ ...prev, latitude: lat, longitude: lng }));
+        setCapturingGps(false);
+        setGpsStatus({
+          tone: 'success',
+          text: `Position capturée (${lat}, ${lng}${acc > 0 ? ` · ±${acc} m` : ''}). Cliquez sur Enregistrer pour publier.`,
+        });
+      },
+      (err) => {
+        setCapturingGps(false);
+        setGpsStatus({
+          tone: 'danger',
+          text:
+            err.code === err.PERMISSION_DENIED
+              ? 'Accès GPS refusé. Autorisez la localisation ou saisissez les coordonnées manuellement.'
+              : 'Signal GPS indisponible. Saisissez ou collez les coordonnées manuellement.',
+        });
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    );
+  };
 
   const ussdPreview = buildOrangeMoneyUssd(form, 2500);
 
@@ -114,8 +214,8 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
           onClick={() => onUpdateConfig({ surgeMode: !db.restaurant.surgeMode })}
           className={`inline-flex min-h-[48px] items-center gap-2 rounded-xl border px-4 text-sm font-bold transition ${
             db.restaurant.surgeMode
-              ? 'border-[#F59F00] bg-[#F59F00] text-[var(--text-primary)]'
-              : 'border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--border-subtle)] bg-[var(--surface-card)] dark:text-[var(--text-primary)]'
+              ? 'border-[#F59F00] bg-[#F59F00] text-[#1F1B16]'
+              : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
           }`}
         >
           <Flame className="h-4 w-4" aria-hidden="true" />
@@ -128,11 +228,11 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
 
       {savedMsg && <InlineAlert tone="success" title={savedMsg} />}
 
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-subtle)] p-1 bg-[var(--surface-card)]">
+      <div className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1">
         {(
           [
             ['general', 'Restaurant & horaires'],
-            ['payments', 'Orange Money & seuils'],
+            ['payments', 'Paiements, commission & seuils'],
             ['users', 'Utilisateurs'],
             ['system', 'Sauvegardes & secours'],
           ] as const
@@ -141,10 +241,10 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
             key={id}
             type="button"
             onClick={() => setActiveTab(id)}
-            className={`min-h-[42px] rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap ${
+            className={`min-h-[42px] rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition ${
               activeTab === id
-                ? 'bg-[var(--text-primary)] text-white dark:text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] dark:text-[var(--text-secondary)]'
+                ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             {label}
@@ -193,6 +293,7 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                   <input
                     type="text"
                     value={form.openingHoursLabel}
+                    placeholder="Ex. 11h00 – 23h00"
                     onChange={(e) => setForm({ ...form, openingHoursLabel: e.target.value })}
                     className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm dark:bg-[var(--surface-muted)]"
                   />
@@ -218,6 +319,151 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                     <span className="font-mono-num text-sm">{form.primaryColor}</span>
                   </div>
                 </div>
+              </div>
+
+              {/* Position GPS exacte du restaurant */}
+              <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                      <MapPin className="h-4 w-4 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+                      <span>Position GPS exacte du restaurant</span>
+                    </p>
+                    <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                      Permet aux clients de suivre une flèche pointée en direct vers votre établissement, même lorsqu’ils se déplacent.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={capturingGps}
+                      onClick={handleCaptureRestaurantGps}
+                      className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--brand)] px-3.5 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-55"
+                    >
+                      <LocateFixed className="h-4 w-4" aria-hidden="true" />
+                      <span>{capturingGps ? 'Localisation…' : 'Capturer ma position'}</span>
+                    </button>
+                    {hasValidCoords && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm({ ...form, latitude: undefined, longitude: undefined });
+                          setGpsStatus({
+                            tone: 'info',
+                            text: 'Position retirée. Cliquez sur Enregistrer pour appliquer.',
+                          });
+                        }}
+                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:text-[var(--status-danger)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Effacer</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {gpsStatus && (
+                  <p
+                    className={`text-xs font-semibold ${
+                      gpsStatus.tone === 'success'
+                        ? 'text-[var(--status-success)]'
+                        : gpsStatus.tone === 'danger'
+                        ? 'text-[var(--status-danger)]'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {gpsStatus.text}
+                  </p>
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+                      Latitude (ou collez « lat, lng »)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={form.latitude ?? ''}
+                      placeholder="Ex. 13.5718"
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const pair = parseLatLngPair(raw);
+                        if (pair) {
+                          setForm({
+                            ...form,
+                            latitude: pair.latitude,
+                            longitude: pair.longitude,
+                          });
+                          setGpsStatus({
+                            tone: 'success',
+                            text: `Coordonnées reconnues (${pair.latitude}, ${pair.longitude}). Cliquez sur Enregistrer.`,
+                          });
+                          return;
+                        }
+                        const trimmed = raw.trim();
+                        if (!trimmed) {
+                          setForm({ ...form, latitude: undefined });
+                          return;
+                        }
+                        const num = Number(trimmed.replace(',', '.'));
+                        if (Number.isFinite(num)) {
+                          setForm({ ...form, latitude: num });
+                        }
+                      }}
+                      className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 font-mono-num text-sm text-[var(--text-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+                      Longitude
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={form.longitude ?? ''}
+                      placeholder="Ex. -2.4216"
+                      onChange={(e) => {
+                        const trimmed = e.target.value.trim();
+                        if (!trimmed) {
+                          setForm({ ...form, longitude: undefined });
+                          return;
+                        }
+                        const num = Number(trimmed.replace(',', '.'));
+                        if (Number.isFinite(num)) {
+                          setForm({ ...form, longitude: num });
+                        }
+                      }}
+                      className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 font-mono-num text-sm text-[var(--text-primary)]"
+                    />
+                  </div>
+                </div>
+
+                {hasValidCoords && (
+                  <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+                    <iframe
+                      title="Aperçu de la position du restaurant"
+                      src={buildOsmEmbedUrl(form.latitude!, form.longitude!)}
+                      className="h-[190px] w-full border-0"
+                      loading="lazy"
+                      referrerPolicy="no-referrer-when-downgrade"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                      <span className="font-mono-num">
+                        {roundCoord(form.latitude!, 6)}, {roundCoord(form.longitude!, 6)}
+                      </span>
+                      <a
+                        href={buildMapsPinUrl(form.latitude!, form.longitude!)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[var(--brand)] hover:underline"
+                      >
+                        <span>Vérifier sur Google Maps</span>
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid gap-4 sm:grid-cols-4">
@@ -523,11 +769,12 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block text-sm font-medium">
-                      WhatsApp propriétaire & heure du résumé
+                      WhatsApp du patron & heure d’alerte rapport
                     </label>
                     <div className="flex gap-2">
                       <input
                         type="text"
+                        placeholder="Ex. +226 70 00 00 00"
                         value={form.whatsappOwnerNumber}
                         onChange={(e) =>
                           setForm({ ...form, whatsappOwnerNumber: e.target.value })
@@ -545,6 +792,123 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Commission partenaire & bascule 24h/24 */}
+              <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-bold text-[var(--text-primary)]">
+                      Commission plateforme & service 24h/24
+                    </h3>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Calcul proportionnel exact sur chaque vente (ex. à {normalizeCommissionRate(form.commissionRatePercent)}% : 1 000 F →{' '}
+                      <span className="font-mono-num font-semibold">
+                        {computeCommissionAmount(1000, normalizeCommissionRate(form.commissionRatePercent))} F
+                      </span>
+                      , 2 000 F →{' '}
+                      <span className="font-mono-num font-semibold">
+                        {computeCommissionAmount(2000, normalizeCommissionRate(form.commissionRatePercent))} F
+                      </span>
+                      , et ainsi de suite).
+                    </p>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2 text-sm font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={form.commissionEnabled !== false}
+                      onChange={(e) => setForm({ ...form, commissionEnabled: e.target.checked })}
+                    />
+                    <span>Commission active</span>
+                  </label>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Taux (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      step={0.5}
+                      value={form.commissionRatePercent ?? 5}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          commissionRatePercent: normalizeCommissionRate(Number(e.target.value)),
+                        })
+                      }
+                      className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 font-mono-num text-sm dark:bg-[var(--surface-muted)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Heure d’alerte & coupure</label>
+                    <input
+                      type="time"
+                      value={form.commissionCutoffTime || '22:00'}
+                      onChange={(e) =>
+                        setForm({ ...form, commissionCutoffTime: e.target.value || '22:00' })
+                      }
+                      className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 font-mono-num text-sm dark:bg-[var(--surface-muted)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Bénéficiaire</label>
+                    <input
+                      type="text"
+                      placeholder="Ex. Innova Group"
+                      value={form.commissionRecipientName || ''}
+                      onChange={(e) =>
+                        setForm({ ...form, commissionRecipientName: e.target.value })
+                      }
+                      className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-sm dark:bg-[var(--surface-muted)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 flex items-center justify-between text-sm font-medium">
+                      <span>N° Orange Money commission</span>
+                      <span className="text-[11px] font-bold text-[var(--brand)]">Verrouillé plateforme</span>
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value="66 79 80 31"
+                      className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-3 font-mono-num text-sm text-[var(--text-secondary)] cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3 sm:grid-cols-4 dark:bg-[var(--surface-muted)]">
+                  {[1000, 2000, 5000, 10000].map((sampleAmount) => (
+                    <div key={sampleAmount} className="rounded-lg bg-[var(--surface-card)] px-3 py-2">
+                      <p className="font-mono-num text-[12px] text-[var(--text-secondary)]">
+                        Vente {sampleAmount.toLocaleString('fr-FR')} F
+                      </p>
+                      <p className="font-mono-num text-[14px] font-bold text-[var(--text-primary)]">
+                        → {computeCommissionAmount(sampleAmount, normalizeCommissionRate(form.commissionRatePercent))} FCFA
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={form.businessDayCutoffEnabled !== false}
+                    onChange={(e) =>
+                      setForm({ ...form, businessDayCutoffEnabled: e.target.checked })
+                    }
+                  />
+                  <span>
+                    <strong className="text-[var(--text-primary)]">
+                      Mode 24h/24 — bascule automatique après {form.commissionCutoffTime || '22:00'}
+                    </strong>
+                    <span className="mt-0.5 block text-xs text-[var(--text-secondary)]">
+                      Toutes les ventes encaissées à partir de {form.commissionCutoffTime || '22:00'} comptent automatiquement sur la journée comptable du lendemain (J+1), sans bloquer le versement ni la clôture de la journée J.
+                    </span>
+                  </span>
+                </label>
               </div>
             </>
           )}
@@ -683,34 +1047,91 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
               </button>
             </div>
 
-            <details className="border-t border-[var(--border-subtle)] pt-3">
-              <summary className="cursor-pointer text-[14px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                Diagnostic avancé (assistance technique)
-              </summary>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={onSimulateHeartbeatLoss}
-                  className="min-h-[42px] rounded-xl border border-[var(--status-warning)]/45 bg-[var(--status-warning)]/10 px-3 text-[14px] font-semibold text-[var(--status-warning)]"
-                >
-                  Simuler perte de signal
-                </button>
-                <button
-                  type="button"
-                  onClick={onRestoreHeartbeat}
-                  className="min-h-[42px] rounded-xl border border-[var(--status-success)]/40 bg-[var(--status-success)]/10 px-3 text-[14px] font-semibold text-[var(--status-success)]"
-                >
-                  Rétablir le signal
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleBatteryLow}
-                  className="min-h-[42px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-[14px] font-semibold text-[var(--text-primary)] dark:bg-[var(--surface-muted)]"
-                >
-                  {batteryLowSimulated ? 'Arrêter alerte batterie' : 'Tester alerte batterie'}
-                </button>
+            <div className="border-t border-[var(--border-subtle)] pt-3">
+              <p className="text-[13px] text-[var(--text-secondary)]">
+                État réel du poste :{' '}
+                <strong className={isOnline ? 'text-[var(--status-success)]' : 'text-[var(--status-warning)]'}>
+                  {isOnline ? 'Connecté au réseau' : 'Hors ligne (enregistrement local actif)'}
+                </strong>
+                {batteryLevel !== null && (
+                  <>
+                    {' '}· Batterie :{' '}
+                    <strong className="font-mono-num text-[var(--text-primary)]">
+                      {batteryLevel}%{batteryCharging ? ' (en charge)' : ''}
+                    </strong>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          {/* Notifications push caisse en temps réel */}
+          <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-[var(--text-primary)]">
+                  Notifications push caisse
+                </h3>
+                <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
+                  Recevez instantanément les nouvelles commandes, retards et relances Orange Money même si la fenêtre est réduite ou fermée.
+                </p>
               </div>
-            </details>
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={handleTogglePosPush}
+                className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-sm font-bold transition disabled:opacity-55 ${
+                  pushSubscribed
+                    ? 'border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)]'
+                    : 'text-white hover:brightness-110'
+                }`}
+                style={!pushSubscribed ? { backgroundColor: db.restaurant.primaryColor || '#E8590C' } : undefined}
+              >
+                {pushSubscribed ? (
+                  <>
+                    <BellOff className="h-4 w-4" aria-hidden="true" />
+                    <span>Désactiver</span>
+                  </>
+                ) : (
+                  <>
+                    <Bell className="h-4 w-4" aria-hidden="true" />
+                    <span>{pushBusy ? 'Activation…' : 'Activer sur ce poste'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+            {pushMsg && (
+              <p className="text-sm font-medium text-[var(--status-success)]">{pushMsg}</p>
+            )}
+          </div>
+
+          {/* Version & mises à jour à distance sans perte de données */}
+          <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-[var(--text-primary)]">
+                  Mises à jour à distance
+                </h3>
+                <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
+                  Version <strong className="font-mono-num text-[var(--text-primary)]">v{APP_VERSION}</strong> · Base de données schéma <strong className="font-mono-num text-[var(--text-primary)]">v{DB_SCHEMA_VERSION}</strong>. Chaque mise à jour crée une sauvegarde automatique et conserve 100 % des ventes, produits et comptes.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={handleCheckUpdate}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--surface-muted)] disabled:opacity-55"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{checkingUpdate ? 'Vérification…' : 'Vérifier les mises à jour'}</span>
+              </button>
+            </div>
+            {updateCheckMsg && (
+              <p className="text-sm font-medium text-[var(--status-success)]">{updateCheckMsg}</p>
+            )}
           </div>
 
           {/* Sauvegardes */}

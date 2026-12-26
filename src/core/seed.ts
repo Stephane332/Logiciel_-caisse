@@ -3,6 +3,7 @@
 
 import { hashPin } from './auth';
 import { getTodayDayKey } from './orders';
+import { APP_VERSION, DB_SCHEMA_VERSION } from './version';
 import type {
   AppDatabase,
   Category,
@@ -29,7 +30,7 @@ export function buildEmptyDatabase(nowIso = new Date().toISOString()): AppDataba
     address: '',
     logoText: 'IG',
     primaryColor: '#E8590C',
-    openingHoursLabel: '11h00 – 23h00',
+    openingHoursLabel: '',
     isOpen: true,
     deliveryFee: 1000,
     deliveryEstimatedMinutes: 35,
@@ -50,6 +51,12 @@ export function buildEmptyDatabase(nowIso = new Date().toISOString()): AppDataba
     whatsappOwnerNumber: '',
     whatsappSummaryTime: '23:30',
     whatsappAutomatedEnabled: false,
+    commissionEnabled: true,
+    commissionRatePercent: 5,
+    commissionCutoffTime: '22:00',
+    commissionRecipientName: 'Innova Group',
+    commissionRecipientPhone: '66798031',
+    businessDayCutoffEnabled: true,
     printerEnabled: false,
     printerPaperWidth: 80,
     dailySalesGoal: 50000,
@@ -63,7 +70,8 @@ export function buildEmptyDatabase(nowIso = new Date().toISOString()): AppDataba
   };
 
   return {
-    schemaVersion: 2,
+    schemaVersion: DB_SCHEMA_VERSION,
+    lastAppVersion: APP_VERSION,
     restaurant,
     users: [],
     categories: [],
@@ -74,6 +82,7 @@ export function buildEmptyDatabase(nowIso = new Date().toISOString()): AppDataba
     expenses: [],
     sessions: [],
     credits: [],
+    commissions: [],
     notifications: [],
     auditLogs: [],
     errorLogs: [],
@@ -89,7 +98,10 @@ export function buildEmptyDatabase(nowIso = new Date().toISOString()): AppDataba
 }
 
 export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabase {
-  const dayKey = getTodayDayKey(nowIso);
+  const dayKey = getTodayDayKey(nowIso, {
+    commissionCutoffTime: '22:00',
+    businessDayCutoffEnabled: true,
+  });
   const nowMs = new Date(nowIso).getTime();
   const minAgo = (m: number) => new Date(nowMs - m * 60_000).toISOString();
   const minFromNow = (m: number) => new Date(nowMs + m * 60_000).toISOString();
@@ -101,7 +113,10 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
     tagline: 'Burgers, poulet braisé et tacos faits minute à Ouahigouya',
     phone: '70 45 12 89',
     address: 'Secteur 2, Ouahigouya',
+    latitude: 13.5718,
+    longitude: -2.4216,
     logoText: 'LT',
+    heroImageUrl: '/src/assets/images/hero_grill_showcase_1797894322188.jpg',
     primaryColor: '#E8590C',
     openingHoursLabel: '11h00 – 23h30',
     isOpen: true,
@@ -123,8 +138,14 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       pendingOrders: { enabled: false, value: 2 },
     },
     whatsappOwnerNumber: '22670451289',
-    whatsappSummaryTime: '23:30',
+    whatsappSummaryTime: '22:00',
     whatsappAutomatedEnabled: false,
+    commissionEnabled: true,
+    commissionRatePercent: 5,
+    commissionCutoffTime: '22:00',
+    commissionRecipientName: 'Innova Group',
+    commissionRecipientPhone: '66798031',
+    businessDayCutoffEnabled: true,
     printerEnabled: false,
     printerPaperWidth: 80,
     dailySalesGoal: 75000,
@@ -202,6 +223,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'orange',
       iconKey: 'burger',
+      imageUrl: '/src/assets/images/dish_smash_burger_1797894321646.jpg',
     },
     {
       id: 'prod-2',
@@ -218,6 +240,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'terracotta',
       iconKey: 'burger',
+      imageUrl: '/src/assets/images/dish_double_burger_1798312546402.jpg',
     },
     {
       id: 'prod-3',
@@ -234,6 +257,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'amber',
       iconKey: 'combo',
+      imageUrl: '/src/assets/images/hero_grill_showcase_1797894322188.jpg',
     },
     {
       id: 'prod-4',
@@ -250,6 +274,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'espresso',
       iconKey: 'chicken',
+      imageUrl: '/src/assets/images/dish_grilled_chicken_1797894322447.jpg',
     },
     {
       id: 'prod-5',
@@ -266,6 +291,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'orange',
       iconKey: 'chicken',
+      imageUrl: '/src/assets/images/dish_spicy_wings_1798312546359.jpg',
     },
     {
       id: 'prod-6',
@@ -282,6 +308,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'amber',
       iconKey: 'wrap',
+      imageUrl: '/src/assets/images/dish_crispy_tacos_1797894323526.jpg',
     },
     {
       id: 'prod-7',
@@ -298,6 +325,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'terracotta',
       iconKey: 'wrap',
+      imageUrl: '/src/assets/images/dish_beef_shawarma_1798312547277.jpg',
     },
     {
       id: 'prod-8',
@@ -314,6 +342,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'cream',
       iconKey: 'fries',
+      imageUrl: '/src/assets/images/dish_golden_fries_1797894323261.jpg',
     },
     {
       id: 'prod-9',
@@ -330,6 +359,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'amber',
       iconKey: 'fries',
+      imageUrl: '/src/assets/images/dish_alloco_plantain_1798312547875.jpg',
     },
     {
       id: 'prod-10',
@@ -346,6 +376,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'terracotta',
       iconKey: 'drink',
+      imageUrl: '/src/assets/images/dish_hibiscus_drink_1797894322833.jpg',
     },
     {
       id: 'prod-11',
@@ -362,6 +393,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'olive',
       iconKey: 'drink',
+      imageUrl: '/src/assets/images/dish_ginger_juice_1798312548164.jpg',
     },
     {
       id: 'prod-12',
@@ -378,6 +410,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
       active: true,
       accentTone: 'espresso',
       iconKey: 'drink',
+      imageUrl: '/src/assets/images/dish_chilled_soda_1798312548233.jpg',
     },
   ];
 
@@ -593,7 +626,8 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
   ];
 
   return {
-    schemaVersion: 1,
+    schemaVersion: DB_SCHEMA_VERSION,
+    lastAppVersion: APP_VERSION,
     restaurant,
     users,
     categories,
@@ -604,6 +638,7 @@ export function buildSeedDatabase(nowIso = new Date().toISOString()): AppDatabas
     expenses,
     sessions,
     credits: [],
+    commissions: [],
     notifications: [
       {
         id: 'notif-seed-1',

@@ -17,8 +17,102 @@ export function formatTicketNumber(source: OrderSource, sequence: number): strin
   return `${source}-${padded}`;
 }
 
-export function getTodayDayKey(referenceIso: string): string {
-  return referenceIso.slice(0, 10);
+export function parseHHMMToMinutes(hhmm: string | undefined, fallbackMinutes = 22 * 60): number {
+  if (!hhmm || typeof hhmm !== 'string') return fallbackMinutes;
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  if (!match) return fallbackMinutes;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function getOuagaClockParts(referenceIso: string): {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+} {
+  const date = new Date(referenceIso);
+  if (!Number.isFinite(date.getTime())) {
+    const now = new Date();
+    return {
+      year: now.getUTCFullYear(),
+      month: now.getUTCMonth(),
+      day: now.getUTCDate(),
+      hour: now.getUTCHours(),
+      minute: now.getUTCMinutes(),
+    };
+  }
+  return {
+    year: date.getUTCFullYear(),
+    month: date.getUTCMonth(),
+    day: date.getUTCDate(),
+    hour: date.getUTCHours(),
+    minute: date.getUTCMinutes(),
+  };
+}
+
+/**
+ * Règle de journée comptable 24h/24 :
+ * - Toute vente effectuée à partir de l'heure de coupure (par défaut 22h00, heure Burkina UTC+0)
+ *   bascule automatiquement sur la journée comptable du lendemain (J+1), afin que le règlement
+ *   du soir et la clôture de la journée J restent propres même si le restaurant travaille la nuit.
+ */
+export function getBusinessDayKey(
+  referenceIso: string,
+  cutoffHHMM = '22:00',
+  cutoffEnabled = true
+): string {
+  const { year, month, day, hour, minute } = getOuagaClockParts(referenceIso);
+  const currentMinutes = hour * 60 + minute;
+  const cutoffMinutes = parseHHMMToMinutes(cutoffHHMM, 22 * 60);
+  const addDay = cutoffEnabled && currentMinutes >= cutoffMinutes ? 1 : 0;
+  const target = new Date(Date.UTC(year, month, day + addDay, 12, 0, 0));
+  return target.toISOString().slice(0, 10);
+}
+
+export function getCalendarDayKey(referenceIso: string): string {
+  return getBusinessDayKey(referenceIso, '22:00', false);
+}
+
+export function isTimeAtOrAfterHHMM(referenceIso: string, targetHHMM: string): boolean {
+  const { hour, minute } = getOuagaClockParts(referenceIso);
+  const currentMinutes = hour * 60 + minute;
+  const targetMinutes = parseHHMMToMinutes(targetHHMM, 22 * 60);
+  return currentMinutes >= targetMinutes;
+}
+
+export function getTodayDayKey(
+  referenceIso: string,
+  config?: Pick<RestaurantConfig, 'commissionCutoffTime' | 'businessDayCutoffEnabled'>
+): string {
+  if (!config) {
+    return getCalendarDayKey(referenceIso);
+  }
+  return getBusinessDayKey(
+    referenceIso,
+    config.commissionCutoffTime || '22:00',
+    config.businessDayCutoffEnabled !== false
+  );
+}
+
+/**
+ * Retourne la journée comptable concernée par le versement et le rapport du soir :
+ * - Dès l'heure de coupure (22h00), les nouvelles ventes vont sur J+1, donc c'est le jour calendaire J qui est prêt à régler/clôturer.
+ */
+export function getEveningSettlementTargetDayKey(
+  referenceIso: string,
+  config?: Pick<RestaurantConfig, 'commissionCutoffTime' | 'businessDayCutoffEnabled'>
+): string {
+  const calendarDay = getCalendarDayKey(referenceIso);
+  if (!config || config.businessDayCutoffEnabled === false) {
+    return calendarDay;
+  }
+  const cutoff = config.commissionCutoffTime || '22:00';
+  if (isTimeAtOrAfterHHMM(referenceIso, cutoff)) {
+    return calendarDay;
+  }
+  // Avant 22h00, la journée comptable en cours est le jour calendaire
+  return calendarDay;
 }
 
 // Temps affiché au client :

@@ -229,12 +229,12 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
 
         {stockNotice && <InlineAlert tone="warning" title={stockNotice} />}
 
-        {/* Rangée unique : pastilles catégories (48px, Tout en premier) + recherche discrète */}
-        <div className="flex flex-wrap items-center gap-3">
+        {/* Catégories (retour à la ligne fluide sans coupure) + recherche */}
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
           <div
             role="tablist"
             aria-label="Catégories"
-            className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1"
+            className="flex flex-wrap items-center gap-2"
           >
             {[{ id: 'all', name: 'Tout' }, ...activeCategories].map((cat) => {
               const active = selectedCategory === cat.id;
@@ -245,7 +245,7 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`min-h-[48px] shrink-0 rounded-[12px] border px-4 text-[14px] font-bold whitespace-nowrap transition-colors ${
+                  className={`min-h-[44px] shrink-0 rounded-[12px] border px-3.5 text-[13.5px] font-bold whitespace-nowrap transition-colors ${
                     active
                       ? 'border-transparent text-white shadow-sm'
                       : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
@@ -258,7 +258,7 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
             })}
           </div>
 
-          <div className="relative w-full sm:w-56">
+          <div className="relative w-full shrink-0 xl:w-52">
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]"
               aria-hidden="true"
@@ -270,7 +270,7 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Rechercher"
               aria-label="Rechercher un produit"
-              className="min-h-[48px] w-full rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] pl-10 pr-3 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--brand)] focus:outline-none"
+              className="min-h-[44px] w-full rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] pl-10 pr-3 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--brand)] focus:outline-none"
             />
           </div>
         </div>
@@ -315,12 +315,12 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
                   disabled={disabled}
                   whileTap={disabled ? undefined : { scale: 0.96 }}
                   onClick={() => addToCart(product)}
-                  className={`relative flex flex-col overflow-hidden rounded-[12px] border bg-[var(--surface-card)] p-2 text-left shadow-card transition-colors ${
+                  className={`relative flex flex-col overflow-hidden rounded-[var(--radius-card)] border bg-[var(--surface-card)] p-2 text-left shadow-card transition-all ${
                     !avail.isAvailable
                       ? 'cursor-not-allowed border-[var(--border-subtle)] opacity-60'
                       : qtyInCart > 0
-                      ? 'border-[var(--brand)]'
-                      : 'border-[var(--border-subtle)] hover:border-[var(--brand)]/60'
+                      ? 'border-[var(--brand)] ring-1 ring-[var(--brand)]/25'
+                      : 'border-[var(--border-subtle)] hover:border-[var(--brand)]/60 hover:shadow-elevated'
                   }`}
                 >
                   <div className="relative">
@@ -342,12 +342,12 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
                     )}
                   </div>
 
-                  <div className="mt-2 px-1 pb-1">
-                    <p className="truncate text-[14px] font-bold text-[var(--text-primary)]">
+                  <div className="mt-2 flex flex-1 flex-col justify-between gap-1 px-1 pb-1">
+                    <p className="line-clamp-2 text-[13.5px] font-bold leading-snug text-[var(--text-primary)]">
                       {product.name}
                     </p>
                     <p
-                      className={`mt-0.5 font-mono-num text-[14px] font-extrabold ${
+                      className={`whitespace-nowrap font-mono-num text-[14px] font-extrabold ${
                         avail.isAvailable
                           ? 'text-[var(--text-primary)]'
                           : 'text-[var(--text-secondary)] line-through'
@@ -364,7 +364,7 @@ export const PosSaleView: React.FC<PosSaleViewProps> = ({
       </div>
 
       {/* Zone droite (~35%) : Ticket en cours toujours visible */}
-      <aside className="sticky top-[76px] flex flex-col rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 shadow-card">
+      <aside className="sticky top-[76px] flex flex-col rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 shadow-elevated">
         {/* 1. Titre Commande en cours + numéro de ticket + pastille Attente */}
         <div className="flex items-start justify-between gap-2">
           <div>

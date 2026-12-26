@@ -8,6 +8,7 @@ import {
 } from '../core/closing';
 import { formatFcfa } from '../core/money';
 import { getTodayDayKey } from '../core/orders';
+import { getServerNowIso } from '../services/clock';
 import type { AppDatabase, StaffUser } from '../core/types';
 import { exportDaySummaryCsv } from '../services/exports';
 import { InlineAlert } from '../components/StatusLabel';
@@ -19,14 +20,22 @@ interface PosDashboardViewProps {
 
 export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentUser }) => {
   const canViewGlobal = hasPermission(currentUser.role, 'view_global_dashboard');
-  const todayKey = getTodayDayKey(new Date().toISOString());
+  const todayKey = getTodayDayKey(getServerNowIso(), db.restaurant);
   const session =
     db.sessions.find((s) => s.dayKey === todayKey && s.status === 'open') ||
     db.sessions.find((s) => s.dayKey === todayKey);
 
   const summary = useMemo(
-    () => computeDaySummary(todayKey, db.orders, db.expenses, session),
-    [todayKey, db.orders, db.expenses, session]
+    () =>
+      computeDaySummary(
+        todayKey,
+        db.orders,
+        db.expenses,
+        session,
+        db.commissions || [],
+        db.restaurant
+      ),
+    [todayKey, db.orders, db.expenses, session, db.commissions, db.restaurant]
   );
 
   // Classement des caissiers
@@ -172,18 +181,18 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
     <div id="printable-area" className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-[var(--text-primary)]">
+          <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--text-primary)]">
             Tableau de bord global
           </h2>
           <p className="text-sm text-[var(--text-secondary)]">
-            Vue d’ensemble du {todayKey} · Solde du jour = ventes − dépenses.
+            Journée comptable du {todayKey} · Solde du jour = ventes − dépenses.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => exportDaySummaryCsv(summary, db.restaurant.name)}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3.5 text-sm font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--surface-muted)]"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>Excel (CSV)</span>
@@ -191,7 +200,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3.5 text-sm font-semibold hover:bg-[var(--border-subtle)] bg-[var(--surface-card)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--surface-muted)]"
           >
             <Printer className="h-4 w-4" aria-hidden="true" />
             <span>PDF / Imprimer</span>
@@ -228,7 +237,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
 
       {/* KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
+        <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card">
           <p className="text-[14px] font-medium text-[var(--text-secondary)]">Chiffre d’affaires</p>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
             {formatFcfa(summary.revenue)}
@@ -237,7 +246,7 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
             {summary.salesCount} vente(s) · Panier moy. {formatFcfa(summary.averageBasket)}
           </p>
         </div>
-        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
+        <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card">
           <p className="text-[14px] font-medium text-[var(--text-secondary)]">Solde du jour</p>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
             {formatFcfa(summary.dayBalance)}
@@ -246,16 +255,16 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
             Dépenses : {formatFcfa(summary.expensesTotal)}
           </p>
         </div>
-        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
+        <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card">
           <p className="text-[14px] font-medium text-[var(--text-secondary)]">Espèces vs Orange Money</p>
           <p className="mt-2 font-mono-num text-lg font-bold text-[var(--text-primary)]">
             {formatFcfa(summary.cashSales)}
           </p>
-          <p className="mt-0.5 font-mono-num text-sm text-[#E8590C]">
+          <p className="mt-0.5 font-mono-num text-sm font-semibold text-[var(--brand)]">
             OM : {formatFcfa(summary.orangeMoneySales)}
           </p>
         </div>
-        <div className="rounded-2xl border border-[var(--border-subtle)] p-5 bg-[var(--surface-card)]">
+        <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card">
           <p className="text-[14px] font-medium text-[var(--text-secondary)]">Livraisons (à part)</p>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-[var(--text-primary)]">
             {formatFcfa(summary.deliveryFeesTotal)}
@@ -265,6 +274,52 @@ export const PosDashboardView: React.FC<PosDashboardViewProps> = ({ db, currentU
           </p>
         </div>
       </div>
+
+      {db.restaurant.commissionEnabled && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 shadow-card">
+            <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+              Commission plateforme ({summary.commissionRatePercent}%)
+            </p>
+            <p className="mt-1.5 font-mono-num text-xl font-extrabold text-[var(--text-primary)]">
+              {formatFcfa(summary.commissionExpected)}
+            </p>
+            <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+              Réglée : {formatFcfa(summary.commissionPaid)}
+            </p>
+          </div>
+          <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 shadow-card">
+            <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+              Reste à reverser
+            </p>
+            <p
+              className={`mt-1.5 font-mono-num text-xl font-extrabold ${
+                summary.commissionRemaining > 0
+                  ? 'text-[var(--brand)]'
+                  : 'text-[var(--status-success)]'
+              }`}
+            >
+              {formatFcfa(summary.commissionRemaining)}
+            </p>
+            <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+              {summary.commissionRemaining > 0
+                ? `Règlement dès ${db.restaurant.commissionCutoffTime || '22:00'} dans Clôture`
+                : 'À jour sur la journée'}
+            </p>
+          </div>
+          <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 shadow-card">
+            <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+              Net après dépenses &amp; commission réglée
+            </p>
+            <p className="mt-1.5 font-mono-num text-xl font-extrabold text-[var(--text-primary)]">
+              {formatFcfa(summary.netAfterExpensesAndCommission)}
+            </p>
+            <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+              Ventes − dépenses − commission versée
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Produits populaires (graphique simple en barres) et classement caissiers */}
       <div className="grid gap-4 lg:grid-cols-2">

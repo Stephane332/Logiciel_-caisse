@@ -255,16 +255,28 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
     }
   };
 
+  const stepLabel =
+    step === 'mode'
+      ? 'Étape 1 sur 3 · Panier & mode'
+      : step === 'details' || step === 'identity'
+      ? 'Étape 2 sur 3 · Coordonnées'
+      : 'Étape 3 sur 3 · Paiement';
+
   return (
     <div className="mx-auto max-w-2xl space-y-5 pb-24">
-      <button
-        type="button"
-        onClick={handleBack}
-        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        <span>Retour</span>
-      </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={handleBack}
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 text-[14px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--surface-muted)]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Retour</span>
+        </button>
+        <span className="font-mono-num text-[13px] font-semibold text-[var(--text-secondary)]">
+          {stepLabel}
+        </span>
+      </div>
 
       {error && <InlineAlert tone="danger" title={error} />}
 
@@ -288,8 +300,8 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
       {step === 'mode' && (
         <div className="space-y-5">
           {/* Articles modifiables avec champ Une précision ? */}
-          <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 shadow-card sm:p-5">
-            <h2 className="text-[18px] font-extrabold text-[var(--text-primary)]">
+          <section className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 shadow-card sm:p-5">
+            <h2 className="font-display text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
               Votre panier ({cart.reduce((s, l) => s + l.quantity, 0)})
             </h2>
             <div className="divide-y divide-[var(--border-subtle)]">
@@ -605,7 +617,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
                 <button
                   type="button"
                   onClick={onSyncCartPrices}
-                  className="min-h-[40px] rounded-xl bg-[var(--text-primary)] px-3.5 text-[14px] font-bold text-[var(--surface-canvas)]"
+                  className="min-h-[40px] rounded-xl bg-[var(--text-primary)] px-3.5 text-[14px] font-bold text-[var(--ink-inverse)]"
                 >
                   Actualiser les prix
                 </button>
@@ -613,8 +625,8 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
             />
           )}
 
-          <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card">
-            <h2 className="text-[20px] font-extrabold text-[var(--text-primary)]">
+          <div className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card">
+            <h2 className="font-display text-[21px] font-bold tracking-tight text-[var(--text-primary)]">
               Récapitulatif et paiement
             </h2>
             <div className="divide-y divide-[var(--border-subtle)] text-[14px]">
@@ -701,10 +713,10 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
                 <button
                   type="button"
                   onClick={() => setPayMethod('sur_place')}
-                  className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl border text-[14px] font-bold ${
+                  className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl border text-[14px] font-bold transition ${
                     effectivePayMethod === 'sur_place'
-                      ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--surface-canvas)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)]'
+                      ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
                   }`}
                 >
                   <Check className="h-4 w-4 shrink-0" aria-hidden="true" />

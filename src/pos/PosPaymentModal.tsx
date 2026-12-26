@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Banknote, Plus, Printer, Smartphone, Trash2 } from 'lucide-react';
+import { Banknote, Check, Copy, ExternalLink, Plus, Printer, QrCode, Smartphone, Trash2 } from 'lucide-react';
 import { computeCashChange, formatFcfa } from '../core/money';
-import { buildReceiptText } from '../core/receipt';
+import { buildDigitalReceiptUrl, buildReceiptText } from '../core/receipt';
 import type { Order, PaymentMethod, RestaurantConfig } from '../core/types';
+import { QrCodeImg } from '../components/QrCodeImg';
 import { InlineAlert } from '../components/StatusLabel';
 
 export interface DraftPaymentLine {
@@ -38,12 +39,27 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
   const [partialAmountInput, setPartialAmountInput] = useState(String(total));
   const [addedPayments, setAddedPayments] = useState<DraftPaymentLine[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [receiptTab, setReceiptTab] = useState<'qr' | 'ticket'>('qr');
+  const [copiedReceiptLink, setCopiedReceiptLink] = useState(false);
 
   const brand = restaurant.primaryColor || 'var(--brand)';
 
-  // 8.5 — Écran succès : coche verte animée, Vente enregistrée, Imprimer (si activée) et Nouvelle vente (orange)
+  // 8.5 — Écran succès : coche verte animée, QR reçu numérique scannable, Ticket imprimable et Nouvelle vente
   if (completedOrder) {
     const receiptText = buildReceiptText(completedOrder, restaurant);
+    const receiptUrl = buildDigitalReceiptUrl(completedOrder, restaurant);
+
+    const handleCopyReceiptLink = async () => {
+      if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+      try {
+        await navigator.clipboard.writeText(receiptUrl);
+        setCopiedReceiptLink(true);
+        window.setTimeout(() => setCopiedReceiptLink(false), 2200);
+      } catch {
+        // Ignoré
+      }
+    };
+
     return (
       <motion.div
         initial={{ opacity: 0 }}
@@ -103,9 +119,80 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
             )}
           </div>
 
+          <div className="mt-5 flex rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-1">
+            <button
+              type="button"
+              onClick={() => setReceiptTab('qr')}
+              className={`flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-[9px] text-[13px] font-bold transition ${
+                receiptTab === 'qr'
+                  ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <QrCode className="h-4 w-4" aria-hidden="true" />
+              <span>QR Reçu numérique</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setReceiptTab('ticket')}
+              className={`flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-[9px] text-[13px] font-bold transition ${
+                receiptTab === 'ticket'
+                  ? 'bg-[var(--text-primary)] text-[var(--ink-inverse)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              <span>Détail du ticket</span>
+            </button>
+          </div>
+
+          {receiptTab === 'qr' ? (
+            <div className="mt-4 flex flex-col items-center rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-5 text-center">
+              <QrCodeImg
+                value={receiptUrl}
+                size={180}
+                alt={`Reçu numérique ${completedOrder.ticketNumber}`}
+              />
+              <p className="mt-3 text-[13px] font-semibold text-[var(--text-primary)]">
+                Le client scanne ce QR pour recevoir son reçu numérique
+              </p>
+              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                Fonctionne même hors connexion pour afficher et imprimer le justificatif.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyReceiptLink}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[12.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                >
+                  {copiedReceiptLink ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[var(--status-success)]" aria-hidden="true" />
+                      <span>Lien copié</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Copier le lien</span>
+                    </>
+                  )}
+                </button>
+                <a
+                  href={receiptUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[12.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Ouvrir le reçu</span>
+                </a>
+              </div>
+            </div>
+          ) : null}
+
           <div
             id="printable-area"
-            className="mt-5 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4"
+            className={`${receiptTab === 'ticket' ? 'mt-4 block' : 'hidden print:block'} rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4`}
           >
             <pre className="whitespace-pre-wrap font-mono-num text-[14px] leading-relaxed text-[var(--text-primary)]">
               {receiptText}
@@ -316,7 +403,7 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
                     }}
                     className={`flex min-h-[56px] items-center justify-center gap-2 rounded-[12px] border text-[16px] font-bold transition-colors ${
                       active
-                        ? 'border-transparent bg-[var(--text-primary)] text-[var(--surface-card)]'
+                        ? 'border-transparent bg-[var(--text-primary)] text-[var(--ink-inverse)]'
                         : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
                     }`}
                   >

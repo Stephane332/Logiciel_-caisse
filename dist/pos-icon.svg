@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect width="128" height="128" rx="28" fill="#1F1B16"/>
+  <rect x="10" y="10" width="108" height="108" rx="22" stroke="#3D352C" stroke-width="2"/>
+  <!-- Écran terminal de caisse -->
+  <rect x="28" y="26" width="72" height="36" rx="8" fill="#2E2821" stroke="#E8590C" stroke-width="3"/>
+  <rect x="38" y="36" width="26" height="6" rx="3" fill="#FAF8F5"/>
+  <rect x="38" y="47" width="42" height="5" rx="2.5" fill="#E8590C"/>
+  <!-- Base tiroir-caisse + clavier -->
+  <path d="M22 72C22 68.686 24.686 66 28 66H100C103.314 66 106 68.686 106 72V96C106 99.314 103.314 102 100 102H28C24.686 102 22 99.314 22 96V72Z" fill="#FAF8F5"/>
+  <rect x="32" y="74" width="12" height="7" rx="2" fill="#1F1B16"/>
+  <rect x="49" y="74" width="12" height="7" rx="2" fill="#1F1B16"/>
+  <rect x="66" y="74" width="12" height="7" rx="2" fill="#1F1B16"/>
+  <rect x="83" y="74" width="13" height="19" rx="3" fill="#E8590C"/>
+  <rect x="32" y="86" width="46" height="7" rx="2.5" fill="#D5CBC0"/>
+</svg>

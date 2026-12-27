@@ -25,6 +25,8 @@ import { InlineAlert, StatusLabel } from '../components/StatusLabel';
 interface PosAppOrdersViewProps {
   db: AppDatabase;
   readOnly: boolean;
+  cloudConnected?: boolean;
+  onOpenCloudConnect?: () => void;
   onAcceptOrder: (orderId: string) => void;
   onMarkReady: (orderId: string) => void;
   onMarkDelivered: (orderId: string) => void;
@@ -35,6 +37,8 @@ interface PosAppOrdersViewProps {
 export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
   db,
   readOnly,
+  cloudConnected = true,
+  onOpenCloudConnect,
   onAcceptOrder,
   onMarkReady,
   onMarkDelivered,
@@ -123,6 +127,25 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
           </button>
         </div>
       </div>
+
+      {!cloudConnected && (
+        <div className="space-y-2">
+          <InlineAlert
+            tone="warning"
+            title="Caisse non connectée au cloud — commandes mobiles suspendues"
+            description="Connectez votre compte Google depuis « Lien client & synchro » pour recevoir en direct les commandes passées par vos clients."
+          />
+          {onOpenCloudConnect && (
+            <button
+              type="button"
+              onClick={onOpenCloudConnect}
+              className="inline-flex min-h-[44px] items-center rounded-xl bg-[var(--brand)] px-4 text-sm font-bold text-white"
+            >
+              Connecter la caisse maintenant
+            </button>
+          )}
+        </div>
+      )}
 
       {conflicts.length > 0 && (
         <div className="space-y-2">
@@ -367,7 +390,7 @@ export const PosAppOrdersView: React.FC<PosAppOrdersViewProps> = ({
                       <span>Remise</span>
                     </button>
                   )}
-                  {phase === 'grace' && order.status !== 'annulee' && order.status !== 'remise' && (
+                  {(phase === 'grace' || phase === 'expired') && order.status !== 'annulee' && order.status !== 'remise' && (
                     <button
                       type="button"
                       disabled={readOnly}

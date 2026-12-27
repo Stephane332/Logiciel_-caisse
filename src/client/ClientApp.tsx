@@ -29,10 +29,12 @@ import type {
   Product,
 } from '../core/types';
 import {
+  getRequestedRestaurantIdFromUrl,
   reconfirmClientPaymentToCloud,
   reportLateToCloud,
   submitClientOrderToCloud,
 } from '../services/cloudSync';
+import { getServerNowIso } from '../services/clock';
 import {
   getOrCreateClientDeviceId,
   loadClientCart,
@@ -43,7 +45,13 @@ import {
   saveClientCart,
   saveClientProfile,
 } from '../services/store';
-import { playClientNotificationChime, playReadyCelebrationSound } from '../services/sound';
+import {
+  disableScreenWakeLock,
+  enableScreenWakeLock,
+  playClientNotificationChime,
+  startPersistentAlertRing,
+  stopPersistentAlertRing,
+} from '../services/sound';
 import { triggerServerPushEvent } from '../services/pushClient';
 import { FoodVisual } from '../components/FoodVisual';
 import { InlineAlert } from '../components/StatusLabel';
@@ -108,9 +116,11 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
     const duration = msg.durationMs ?? 3200;
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToast({ ...msg, id, durationMs: duration });
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast((curr) => (curr?.id === id ? null : curr));
-    }, duration);
+    if (duration > 0) {
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast((curr) => (curr?.id === id ? null : curr));
+      }, duration);
+    }
   }, []);
 
   useEffect(() => {
@@ -161,55 +171,59 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
           const title = `${order.ticketNumber} · Confirmée`;
           const body = 'Votre commande a été enregistrée par le restaurant.';
           playClientNotificationChime();
-          sendClientPhoneNotification(title, body, order.id);
+          sendClientPhoneNotification(title, body, order.id, { sticky: true });
           showToast({
             title,
             body,
             tone: 'neutral',
             actionLabel: 'Suivre',
             onAction: () => {
+              stopPersistentAlertRing();
               setActiveOrderId(order.id);
               setTab('tracking');
             },
-            durationMs: 5000,
+            durationMs: 0,
           });
         } else if (order.status === 'acceptee') {
           const title = `${order.ticketNumber} · En préparation`;
           const body = 'La cuisine prépare votre commande.';
           playClientNotificationChime();
-          sendClientPhoneNotification(title, body, order.id);
+          sendClientPhoneNotification(title, body, order.id, { sticky: true });
           showToast({
             title,
             body,
             tone: 'neutral',
             actionLabel: 'Suivre',
             onAction: () => {
+              stopPersistentAlertRing();
               setActiveOrderId(order.id);
               setTab('tracking');
             },
-            durationMs: 5000,
+            durationMs: 0,
           });
         } else if (order.status === 'prete') {
-          const title = `${order.ticketNumber} · Prête`;
+          const title = `${order.ticketNumber} · PRÊTE !`;
           const body = 'Votre commande est disponible au comptoir.';
-          playReadyCelebrationSound();
-          sendClientPhoneNotification(title, body, order.id);
+          startPersistentAlertRing('client_ready', `✅ ${title}`);
+          sendClientPhoneNotification(title, body, order.id, { sticky: true });
           showToast({
             title,
             body,
             tone: 'success',
-            actionLabel: 'Ticket',
+            actionLabel: 'Voir mon ticket',
             onAction: () => {
+              stopPersistentAlertRing();
               setActiveOrderId(order.id);
               setTab('tracking');
             },
-            durationMs: 7000,
+            durationMs: 0,
           });
         } else if (order.status === 'remise') {
           const title = `${order.ticketNumber} · Commande terminée`;
           const body = 'Votre commande a bien été remise. Merci !';
+          stopPersistentAlertRing();
           playClientNotificationChime();
-          sendClientPhoneNotification(title, body, order.id);
+          sendClientPhoneNotification(title, body, order.id, { sticky: true });
           showToast({
             title,
             body,
@@ -219,22 +233,24 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
               setActiveOrderId(order.id);
               setTab('tracking');
             },
-            durationMs: 7000,
+            durationMs: 0,
           });
         } else if (order.status === 'annulee') {
           const title = `${order.ticketNumber} · Annulée`;
           const body = 'Consultez le détail pour plus d’informations.';
-          sendClientPhoneNotification(title, body, order.id);
+          startPersistentAlertRing('client_urgent', `⚠️ ${title}`);
+          sendClientPhoneNotification(title, body, order.id, { sticky: true });
           showToast({
             title,
             body,
             tone: 'danger',
             actionLabel: 'Détails',
             onAction: () => {
+              stopPersistentAlertRing();
               setActiveOrderId(order.id);
               setTab('tracking');
             },
-            durationMs: 6000,
+            durationMs: 0,
           });
         }
       }
@@ -245,9 +261,69 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
 
   const restaurantResponding = isRestaurantResponding(
     db.restaurant.heartbeatAt,
-    new Date(nowTick).toISOString()
+    getServerNowIso(nowTick)
   );
   const canOrder = db.restaurant.isOpen && restaurantResponding && isOnline;
+
+  // Relance automatique des commandes client restées en attente d'envoi (hors ligne / erreur temporaire)
+  const queuedOrderIdsRef = useRef<string>('');
+  const queuedOrders = useMemo(
+    () =>
+      db.orders.filter(
+        (o) =>
+          o.source === 'APP' &&
+          o.customerDeviceId === deviceId &&
+          o.syncStatus === 'queued' &&
+          o.status !== 'annulee'
+      ),
+    [db.orders, deviceId]
+  );
+  queuedOrderIdsRef.current = queuedOrders.map((o) => o.id).join(',');
+  const queuedOrdersRef = useRef(queuedOrders);
+  queuedOrdersRef.current = queuedOrders;
+  const sendingQueuedRef = useRef(false);
+
+  const flushQueuedClientOrders = useCallback(async () => {
+    if (sendingQueuedRef.current || !navigator.onLine) return;
+    const pending = queuedOrdersRef.current;
+    if (pending.length === 0) return;
+    const targetRestaurantId =
+      getRequestedRestaurantIdFromUrl() || db.restaurant.restaurant_id;
+    if (!targetRestaurantId) return;
+    sendingQueuedRef.current = true;
+    try {
+      for (const order of pending) {
+        try {
+          const ok = await submitClientOrderToCloud(targetRestaurantId, order);
+          if (ok) {
+            onDbChange((prev) => ({
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === order.id ? { ...o, syncStatus: 'synced' } : o
+              ),
+            }));
+          }
+        } catch {
+          // Reste en file d'attente pour la prochaine tentative
+        }
+      }
+    } finally {
+      sendingQueuedRef.current = false;
+    }
+  }, [db.restaurant.restaurant_id, onDbChange]);
+
+  useEffect(() => {
+    if (!isOnline || queuedOrders.length === 0) return;
+    void flushQueuedClientOrders();
+    const timer = window.setInterval(() => {
+      void flushQueuedClientOrders();
+    }, 15_000);
+    window.addEventListener('online', flushQueuedClientOrders);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', flushQueuedClientOrders);
+    };
+  }, [isOnline, queuedOrders.length, flushQueuedClientOrders]);
 
   const activeCategories = useMemo(
     () => db.categories.filter((c) => c.active).sort((a, b) => a.sortOrder - b.sortOrder),
@@ -370,6 +446,18 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
           o.status === 'prete')
     );
   }, [db.orders, deviceId]);
+
+  // Maintenir l'écran du téléphone allumé pendant le suivi d'une commande active
+  useEffect(() => {
+    if (activeClientOrder || tab === 'tracking') {
+      enableScreenWakeLock();
+      return () => {
+        disableScreenWakeLock();
+      };
+    }
+    disableScreenWakeLock();
+    return undefined;
+  }, [activeClientOrder, tab]);
 
   const cartCount = cart.reduce((s, l) => s + l.quantity, 0);
   const cartSubtotal = cart.reduce((s, l) => s + l.unitPrice * l.quantity, 0);
@@ -644,7 +732,10 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
       <ClientToastContainer
         message={toast}
         primaryColor={brand}
-        onDismiss={() => setToast(null)}
+        onDismiss={() => {
+          stopPersistentAlertRing();
+          setToast(null);
+        }}
       />
 
       {/* En-tête compact (< 60px) et lisible */}
@@ -1049,31 +1140,64 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
                       createdOrder = res.order;
                       return res.db;
                     });
-                    if (createdOrder && isOnline) {
-                      void submitClientOrderToCloud(db.restaurant.restaurant_id, createdOrder).catch(
-                        () => {}
-                      );
-                      triggerServerPushEvent({
-                        restaurantId: db.restaurant.restaurant_id,
-                        targetRole: 'pos',
-                        title: `Nouvelle commande · ${createdOrder.ticketNumber}`,
-                        body: `${createdOrder.customerName || 'Client'} · ${formatFcfa(createdOrder.total)} (${createdOrder.type === 'livraison' ? 'Livraison' : 'À emporter'})`,
-                        tag: `pos-new-${createdOrder.id}`,
-                        url: '/?app=caisse',
-                        requireInteraction: true,
-                      });
-                    }
+                    const targetRestaurantId =
+                      getRequestedRestaurantIdFromUrl() || db.restaurant.restaurant_id;
                     setCart([]);
                     setActiveOrderId(createdOrder?.id);
                     setTab('tracking');
                     if (createdOrder) {
-                      playClientNotificationChime();
-                      showToast({
-                        title: `Commande ${createdOrder.ticketNumber} envoyée`,
-                        body: 'Suivez son avancement en direct.',
-                        tone: 'success',
-                        durationMs: 4200,
-                      });
+                      const orderToSend = createdOrder;
+                      if (isOnline) {
+                        void submitClientOrderToCloud(targetRestaurantId, orderToSend)
+                          .then((ok) => {
+                            if (ok) {
+                              onDbChange((prev) => ({
+                                ...prev,
+                                orders: prev.orders.map((o) =>
+                                  o.id === orderToSend.id ? { ...o, syncStatus: 'synced' } : o
+                                ),
+                              }));
+                              playClientNotificationChime();
+                              showToast({
+                                title: `Commande ${orderToSend.ticketNumber} reçue`,
+                                body: 'Transmise à la caisse. Suivez son avancement en direct.',
+                                tone: 'success',
+                                durationMs: 4200,
+                              });
+                            } else {
+                              showToast({
+                                title: `Envoi en attente (${orderToSend.ticketNumber})`,
+                                body: 'La boutique ne répond pas encore. Nouvelle tentative automatique.',
+                                tone: 'warning',
+                                durationMs: 5500,
+                              });
+                            }
+                          })
+                          .catch(() => {
+                            showToast({
+                              title: `Envoi en attente (${orderToSend.ticketNumber})`,
+                              body: 'Commande gardée sur votre téléphone. Nouvelle tentative automatique dès que la connexion revient.',
+                              tone: 'warning',
+                              durationMs: 6000,
+                            });
+                          });
+                        triggerServerPushEvent({
+                          restaurantId: targetRestaurantId,
+                          targetRole: 'pos',
+                          title: `Nouvelle commande · ${orderToSend.ticketNumber}`,
+                          body: `${orderToSend.customerName || 'Client'} · ${formatFcfa(orderToSend.total)} (${orderToSend.type === 'livraison' ? 'Livraison' : 'À emporter'})`,
+                          tag: `pos-new-${orderToSend.id}`,
+                          url: '/?app=caisse',
+                          requireInteraction: true,
+                        });
+                      } else {
+                        showToast({
+                          title: `Hors ligne (${orderToSend.ticketNumber})`,
+                          body: 'Commande sauvegardée. Elle partira automatiquement au retour du réseau.',
+                          tone: 'warning',
+                          durationMs: 6000,
+                        });
+                      }
                     }
                   }}
                   onBackToMenu={() => setTab('menu')}
@@ -1134,18 +1258,21 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
                     }
                     return next;
                   });
+                  const targetRestaurantId =
+                    getRequestedRestaurantIdFromUrl() || db.restaurant.restaurant_id;
                   if (updatedPickupIso && isOnline) {
-                    void reportLateToCloud(db.restaurant.restaurant_id, id, updatedPickupIso).catch(
+                    void reportLateToCloud(targetRestaurantId, id, updatedPickupIso).catch(
                       () => {}
                     );
                     const ord = db.orders.find((o) => o.id === id);
                     triggerServerPushEvent({
-                      restaurantId: db.restaurant.restaurant_id,
+                      restaurantId: targetRestaurantId,
                       targetRole: 'pos',
                       title: `Retard signalé · ${ord?.ticketNumber || ''}`,
                       body: `${ord?.customerName || 'Un client'} annonce +10 min de retard.`,
                       tag: `pos-late-${id}`,
                       url: '/?app=caisse',
+                      requireInteraction: true,
                     });
                   }
                   showToast({
@@ -1175,10 +1302,12 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
                     return res.db;
                   });
                   const result = outcome.value;
+                  const targetRestaurantId =
+                    getRequestedRestaurantIdFromUrl() || db.restaurant.restaurant_id;
                   if (result?.ok) {
                     if (isOnline) {
                       void reconfirmClientPaymentToCloud(
-                        db.restaurant.restaurant_id,
+                        targetRestaurantId,
                         id,
                         result.count,
                         result.reconfirmedAt,
@@ -1186,7 +1315,7 @@ export const ClientApp: React.FC<ClientAppProps> = ({ db, onDbChange }) => {
                       ).catch(() => {});
                       const ord = db.orders.find((o) => o.id === id);
                       triggerServerPushEvent({
-                        restaurantId: db.restaurant.restaurant_id,
+                        restaurantId: targetRestaurantId,
                         targetRole: 'pos',
                         title: `Paiement reconfirmé · ${ord?.ticketNumber || ''}`,
                         body: `${ord?.customerName || 'Le client'} confirme avoir payé${result.reference ? ` (réf. ${result.reference})` : ''}.`,

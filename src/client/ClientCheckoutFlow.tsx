@@ -90,10 +90,10 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(customer?.name || '');
   const [phoneInput, setPhoneInput] = useState(customer?.phone || '');
-  const [applyCredit, setApplyCredit] = useState(true);
   const [payMethod, setPayMethod] = useState<'orange_money' | 'sur_place'>('orange_money');
   const [copiedCode, setCopiedCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const brand = db.restaurant.primaryColor || 'var(--brand)';
   const serverNowIso = getServerNowIso();
@@ -101,7 +101,9 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
   const subtotal = computeSubtotal(cart);
   const deliveryFee = orderType === 'livraison' ? db.restaurant.deliveryFee : 0;
   const creditAvailable = computeCustomerCreditBalance(db.credits, deviceId);
-  const creditToApply = applyCredit ? Math.min(creditAvailable, subtotal + deliveryFee) : 0;
+  // Pour les commandes en ligne, la déduction d'avoir est validée au comptoir par sécurité
+  // afin que le montant reçu en caisse corresponde exactement au total affiché côté client.
+  const creditToApply = 0;
   const total = computeOrderTotal(subtotal, deliveryFee, creditToApply);
 
   const pendingOrdersCount = db.orders.filter(
@@ -134,8 +136,13 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
 
   const buildPickupIsoFromHHMM = (hhmm: string): string => {
     const [h, m] = hhmm.split(':').map((x) => parseInt(x, 10) || 0);
-    const d = new Date(getServerNowIso());
+    const nowMs = new Date(getServerNowIso()).getTime();
+    const d = new Date(nowMs);
     d.setHours(h, m, 0, 0);
+    // Passage minuit (ex. à 23:50 on choisit 00:15 -> lendemain)
+    if (d.getTime() < nowMs - 12 * 60 * 60_000) {
+      d.setDate(d.getDate() + 1);
+    }
     return d.toISOString();
   };
 
@@ -208,6 +215,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
   };
 
   const handleConfirm = () => {
+    if (submitting) return;
     setError(null);
     if (unavailableItems.length > 0) {
       setError('Retirez les plats devenus indisponibles avant de valider votre commande.');
@@ -217,6 +225,7 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
       setError('Certains prix ont changé depuis l’ajout au panier. Actualisez les prix avant de valider.');
       return;
     }
+    setSubmitting(true);
     const finalProfile: CustomerProfile = customer || {
       deviceId,
       name: nameInput.trim() || 'Client',
@@ -658,19 +667,9 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
                 </div>
               )}
               {creditAvailable > 0 && (
-                <label className="flex items-center justify-between py-2.5 text-[var(--status-success)]">
-                  <span className="flex items-center gap-2 font-medium">
-                    <input
-                      type="checkbox"
-                      checked={applyCredit}
-                      onChange={(e) => setApplyCredit(e.target.checked)}
-                    />
-                    <span>Utiliser mon avoir ({formatFcfa(creditAvailable)})</span>
-                  </span>
-                  <span className="font-mono-num font-bold">
-                    -{formatFcfa(creditToApply)}
-                  </span>
-                </label>
+                <div className="py-2.5 text-[13px] font-medium text-[var(--status-success)]">
+                  Avoir disponible ({formatFcfa(creditAvailable)}) : présentez ce numéro au comptoir pour le faire déduire par la caisse.
+                </div>
               )}
               <div className="flex items-baseline justify-between pt-3 text-[18px] font-extrabold text-[var(--text-primary)]">
                 <span>Total</span>
@@ -762,12 +761,14 @@ export const ClientCheckoutFlow: React.FC<ClientCheckoutFlowProps> = ({
 
           <button
             type="button"
-            disabled={priceChanges.length > 0 || unavailableItems.length > 0}
+            disabled={submitting || priceChanges.length > 0 || unavailableItems.length > 0}
             onClick={handleConfirm}
             className="flex min-h-[56px] w-full items-center justify-center rounded-xl text-[16px] font-bold text-white transition active:scale-[0.98] disabled:opacity-45"
             style={{ backgroundColor: brand }}
           >
-            {effectivePayMethod === 'orange_money' && total > 0
+            {submitting
+              ? 'Envoi en cours…'
+              : effectivePayMethod === 'orange_money' && total > 0
               ? 'J’ai payé — Envoyer ma commande'
               : 'Valider ma commande'}
           </button>

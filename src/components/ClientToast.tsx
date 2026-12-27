@@ -39,18 +39,54 @@ export async function requestPhoneNotificationPermission(): Promise<PhoneNotific
   }
 }
 
-export function sendClientPhoneNotification(title: string, body: string, tag?: string): boolean {
+export function sendClientPhoneNotification(
+  title: string,
+  body: string,
+  tag?: string,
+  options?: { sticky?: boolean }
+): boolean {
   if (typeof window === 'undefined' || typeof Notification === 'undefined') return false;
   if (Notification.permission !== 'granted') return false;
+  const sticky = options?.sticky !== false;
   try {
+    if ('serviceWorker' in navigator) {
+      void navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => {
+          if (reg && typeof reg.showNotification === 'function') {
+            void reg.showNotification(title, {
+              body,
+              icon: '/pwa-192x192.png',
+              badge: '/pwa-192x192.png',
+              tag: tag || 'innova-order-update',
+              renotify: true,
+              silent: false,
+              requireInteraction: sticky,
+              vibrate: [500, 200, 500, 200, 500, 200, 800],
+            } as NotificationOptions);
+          }
+        })
+        .catch(() => {});
+    }
     const notif = new Notification(title, {
       body,
-      icon: '/client-icon.svg',
-      badge: '/client-icon.svg',
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
       tag: tag || 'innova-order-update',
       renotify: true,
+      silent: false,
+      requireInteraction: sticky,
+      vibrate: [500, 200, 500, 200, 500],
     } as NotificationOptions);
-    window.setTimeout(() => notif.close(), 8000);
+    notif.onclick = () => {
+      try {
+        window.focus();
+      } catch {}
+      notif.close();
+    };
+    if (!sticky) {
+      window.setTimeout(() => notif.close(), 12000);
+    }
     return true;
   } catch {
     return false;
@@ -134,16 +170,18 @@ export const ClientToastContainer: React.FC<{
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <div className="h-0.5 w-full bg-white/10">
-              <div
-                key={`bar-${message.id}`}
-                className="animate-toast-drain h-full w-full"
-                style={{
-                  backgroundColor: accent,
-                  ['--toast-ms' as string]: `${durationMs}ms`,
-                }}
-              />
-            </div>
+            {durationMs > 0 && (
+              <div className="h-0.5 w-full bg-white/10">
+                <div
+                  key={`bar-${message.id}`}
+                  className="animate-toast-drain h-full w-full"
+                  style={{
+                    backgroundColor: accent,
+                    ['--toast-ms' as string]: `${durationMs}ms`,
+                  }}
+                />
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

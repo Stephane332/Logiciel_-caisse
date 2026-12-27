@@ -86,18 +86,40 @@ self.addEventListener('push', (event) => {
       ? payload.icon
       : '/pwa-192x192.png';
 
-  const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
+  const options: NotificationOptions & {
+    renotify?: boolean;
+    vibrate?: number[];
+    silent?: boolean;
+    actions?: Array<{ action: string; title: string }>;
+  } = {
     body,
     icon,
     badge: '/pwa-192x192.png',
     tag: payload.tag || 'innova-order-push',
     renotify: true,
-    requireInteraction: Boolean(payload.requireInteraction),
-    vibrate: [140, 80, 140],
+    silent: false,
+    requireInteraction: payload.requireInteraction !== false,
+    vibrate: [500, 200, 500, 200, 500, 200, 800],
+    actions: [{ action: 'open', title: 'Voir la commande' }],
     data: { url: targetUrl },
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, options),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+        for (const client of windowClients) {
+          client.postMessage({
+            type: 'INNOVA_PUSH_RECEIVED',
+            title,
+            body,
+            url: targetUrl,
+            tag: options.tag,
+          });
+        }
+      }),
+    ])
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

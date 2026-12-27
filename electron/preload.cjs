@@ -12,4 +12,7 @@ contextBridge.exposeInMainWorld('innovaDesktop', {
   checkForUpdates: () => ipcRenderer.invoke('innova:check-updates'),
   downloadUpdate: () => ipcRenderer.invoke('innova:download-update'),
   installUpdate: () => ipcRenderer.invoke('innova:install-update'),
+  // Alertes système persistantes (notification native Windows + clignotement barre des tâches)
+  showUrgentAlert: (payload) => ipcRenderer.invoke('innova:show-urgent-alert', payload),
+  clearUrgentAlert: () => ipcRenderer.send('innova:clear-urgent-alert'),
 });

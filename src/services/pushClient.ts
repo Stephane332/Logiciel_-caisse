@@ -1,4 +1,11 @@
 // Client Web Push API — vrais abonnements chiffrés (VAPID) qui fonctionnent même app fermée.
+// PUSH_API_BASE : pointe vers le serveur push (Electron local en même réseau, ou Cloud Functions publique en 4G).
+// Par défaut même origine, ce qui correspond aux routes push intégrées dans electron/main.cjs.
+const PUSH_API_BASE = (typeof window !== 'undefined' && (window as { INNOVA_PUSH_API_BASE?: string }).INNOVA_PUSH_API_BASE) || '';
+
+function apiUrl(path: string): string {
+  return `${PUSH_API_BASE}${path}`;
+}
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -47,6 +54,69 @@ export async function getPushSubscriptionStatus(): Promise<PushSubscriptionStatu
   }
 }
 
+/**
+ * Affiche une notification navigateur native (fonctionne sans serveur push,
+ * tant que l'onglet/application est ouverte). Utilisée en fallback quand le
+ * serveur push est indisponible.
+ */
+export function showBrowserNotification(params: {
+  title: string;
+  body: string;
+  tag?: string;
+  url?: string;
+  requireInteraction?: boolean;
+}): boolean {
+  if (typeof window === 'undefined' || typeof Notification === 'undefined') return false;
+  if (Notification.permission !== 'granted') return false;
+  const sticky = params.requireInteraction !== false;
+  const targetUrl = params.url;
+  try {
+    // Préférer le Service Worker si disponible (meilleur support Android : vibration, écran verrouillé, bouton d'action)
+    if ('serviceWorker' in navigator) {
+      void navigator.serviceWorker.getRegistration().then((reg) => {
+        if (reg && typeof reg.showNotification === 'function') {
+          void reg.showNotification(params.title, {
+            body: params.body,
+            icon: '/pwa-192x192.png',
+            badge: '/pwa-192x192.png',
+            tag: params.tag || 'innova-push',
+            renotify: true,
+            silent: false,
+            requireInteraction: sticky,
+            vibrate: [500, 200, 500, 200, 500, 200, 800],
+            data: { url: targetUrl || '/' },
+          } as NotificationOptions);
+        }
+      }).catch(() => {});
+    }
+    const notif = new Notification(params.title, {
+      body: params.body,
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
+      tag: params.tag || 'innova-push',
+      renotify: true,
+      silent: false,
+      requireInteraction: sticky,
+      vibrate: [500, 200, 500, 200, 500],
+    } as NotificationOptions);
+    if (targetUrl) {
+      notif.onclick = () => {
+        try {
+          window.focus();
+        } catch {}
+        window.location.href = targetUrl;
+        notif.close();
+      };
+    }
+    if (!sticky) {
+      window.setTimeout(() => notif.close(), 12000);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function subscribeDeviceToWebPush(params: {
   restaurantId: string;
   role: 'client' | 'pos';
@@ -78,6 +148,15 @@ export async function subscribeDeviceToWebPush(params: {
     };
   }
 
+  // Notification navigateur native toujours activée (fonctionne hors ligne / sans serveur)
+  try {
+    void new Notification('Innova Group — Notifications activées', {
+      body: 'Vous recevrez les alertes de commande sur cet appareil.',
+      icon: '/client-icon.svg',
+      tag: 'innova-notif-welcome',
+    });
+  } catch {}
+
   if (!isWebPushSupported()) {
     return {
       ok: true,
@@ -87,12 +166,14 @@ export async function subscribeDeviceToWebPush(params: {
   }
 
   try {
-    const keyRes = await fetch('/api/push/public-key', { cache: 'no-store' });
-    if (!keyRes.ok) {
+    const keyRes = await fetch(apiUrl('/api/push/public-key'), { cache: 'no-store' });
+    const contentType = keyRes.headers.get('content-type') || '';
+    if (!keyRes.ok || !contentType.includes('application/json')) {
       return {
         ok: true,
         permission,
-        message: 'Notifications locales activées. Serveur push temporairement inaccessible.',
+        message:
+          'Alertes permanentes, sonnerie et vibration activées tant que l’application est ouverte (serveur push en arrière-plan non configuré sur cet hébergement).',
       };
     }
     const { publicKey } = (await keyRes.json()) as { publicKey?: string };
@@ -125,7 +206,7 @@ export async function subscribeDeviceToWebPush(params: {
       });
     }
 
-    const subRes = await fetch('/api/push/subscribe', {
+    const subRes = await fetch(apiUrl('/api/push/subscribe'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -166,7 +247,7 @@ export async function unsubscribeDeviceFromWebPush(): Promise<boolean> {
     if (!sub) return true;
     const endpoint = sub.endpoint;
     await sub.unsubscribe();
-    await fetch('/api/push/unsubscribe', {
+    await fetch(apiUrl('/api/push/unsubscribe'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ endpoint }),
@@ -179,7 +260,8 @@ export async function unsubscribeDeviceFromWebPush(): Promise<boolean> {
 
 /**
  * Déclenche une vraie notification push chiffrée via le serveur vers un client ou la caisse.
- * Ne bloque jamais le flux de vente hors ligne si le réseau est coupé.
+ * Si le serveur push est indisponible, bascule sur une notification navigateur locale
+ * (nécessite que l'onglet soit ouvert).
  */
 export function triggerServerPushEvent(params: {
   restaurantId: string;
@@ -191,13 +273,18 @@ export function triggerServerPushEvent(params: {
   url?: string;
   requireInteraction?: boolean;
 }): void {
-  if (typeof window === 'undefined' || !navigator.onLine) return;
-  void fetch('/api/push/send-order-event', {
+  if (typeof window === 'undefined' || !navigator.onLine) {
+    return;
+  }
+  void fetch(apiUrl('/api/push/send-order-event'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
+    body: JSON.stringify({
+      ...params,
+      requireInteraction: params.requireInteraction !== false,
+    }),
   }).catch(() => {
-    // Non bloquant : la synchronisation temps réel Firestore et le bandeau in-app restent actifs
+    // Non bloquant : la synchronisation temps réel Firestore + sonnerie en boucle prennent le relais
   });
 }
 
@@ -206,7 +293,7 @@ export async function sendAutomatedWhatsAppSummary(params: {
   text: string;
 }): Promise<{ ok: boolean; configured?: boolean; reason?: string }> {
   try {
-    const res = await fetch('/api/whatsapp/send-summary', {
+    const res = await fetch(apiUrl('/api/whatsapp/send-summary'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),

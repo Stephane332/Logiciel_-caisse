@@ -11,12 +11,20 @@ export function computeMovementStock(productId: string, movements: StockMovement
 
 // Les commandes client en attente (non remises, non annulées) réservent leurs articles
 // tant qu'elles ne sont pas sorties en mouvement de vente définitive.
-export function computeActiveReservedQuantity(productId: string, orders: Order[]): number {
+// Une borne de temps (24h) empêche une commande abandonnée de verrouiller le stock indéfiniment.
+export function computeActiveReservedQuantity(
+  productId: string,
+  orders: Order[],
+  nowIso: string = new Date().toISOString()
+): number {
+  const nowMs = new Date(nowIso).getTime();
+  const RESERVE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // au-delà de 24h, la réservation est levée
   return orders
     .filter(
       (o) =>
         o.source === 'APP' &&
-        (o.status === 'en_attente_paiement' || o.status === 'en_attente' || o.status === 'acceptee' || o.status === 'prete')
+        (o.status === 'en_attente_paiement' || o.status === 'en_attente' || o.status === 'acceptee' || o.status === 'prete') &&
+        nowMs - new Date(o.updatedAt).getTime() <= RESERVE_MAX_AGE_MS
     )
     .reduce((sum, o) => {
       const lineQty = o.lines
@@ -38,10 +46,11 @@ export interface ProductAvailability {
 export function getProductAvailability(
   product: Product,
   movements: StockMovement[],
-  orders: Order[]
+  orders: Order[],
+  nowIso: string = new Date().toISOString()
 ): ProductAvailability {
   const movementStock = computeMovementStock(product.id, movements);
-  const reservedQty = computeActiveReservedQuantity(product.id, orders);
+  const reservedQty = computeActiveReservedQuantity(product.id, orders, nowIso);
   const availableStock = movementStock - reservedQty;
 
   if (!product.active) {
@@ -94,12 +103,13 @@ export interface NegativeStockConflict {
 export function detectNegativeStockConflicts(
   products: Product[],
   movements: StockMovement[],
-  orders: Order[]
+  orders: Order[],
+  nowIso: string = new Date().toISOString()
 ): NegativeStockConflict[] {
   const conflicts: NegativeStockConflict[] = [];
   for (const product of products) {
     if (!product.trackStock) continue;
-    const avail = getProductAvailability(product, movements, orders);
+    const avail = getProductAvailability(product, movements, orders, nowIso);
     if (avail.movementStock < 0 || avail.availableStock < 0) {
       const affected = orders.filter(
         (o) =>

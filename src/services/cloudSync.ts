@@ -79,6 +79,30 @@ function safeColor(color?: string): string {
   return color && SAFE_COLOR_RE.test(color) ? color : '#E8590C';
 }
 
+/**
+ * Supprime récursivement les propriétés `undefined` des objets et tableaux
+ * avant écriture Firestore (Firestore rejette toute valeur `undefined`),
+ * tout en préservant les objets sentinelles Firestore (serverTimestamp, deleteField, etc.).
+ */
+export function sanitizeForFirestore<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeForFirestore(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      return value;
+    }
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue;
+      clean[k] = sanitizeForFirestore(v);
+    }
+    return clean as T;
+  }
+  return value;
+}
+
 function tsToIso(value: unknown): string {
   if (value && typeof value === 'object' && 'toDate' in value) {
     return (value as Timestamp).toDate().toISOString();
@@ -157,7 +181,7 @@ export async function syncServerClockOffset(restaurantIdRaw: string): Promise<nu
     }
     const snap = await getDoc(clockRef);
     const ts = snap.exists() ? snap.data().updatedAt : undefined;
-    if (ts && typeof ts === 'object' && 'toMillis' in ts) {
+    if (auth.currentUser?.emailVerified && ts && typeof ts === 'object' && 'toMillis' in ts) {
       return applyServerClockSample((ts as Timestamp).toMillis(), Date.now());
     }
   } catch {
@@ -349,8 +373,12 @@ export async function syncRestaurantToCloud(
       const prodRef = doc(fsDb, 'restaurants', restaurantId, 'menu', prodId);
       const prodSnap = await getDoc(prodRef);
       const imgUrl = safeCloudImageUrl(p.imageUrl);
-      const avail = getProductAvailability(p, appDb.stockMovements, appDb.orders);
       const isEffectivelyActive = Boolean(p.active && !p.deleted);
+      // Côté client, la collection privée stockMovements n'est pas accessible :
+      // la caisse calcule la disponibilité réelle (stock - réservations + drapeau manuel)
+      // et la publie dans manualSoldOut. Lorsque le plat est réapprovisionné ou qu'une
+      // commande expire (> 24 h) / est annulée, manualSoldOut repasse aussitôt à false.
+      const avail = getProductAvailability(p, appDb.stockMovements, appDb.orders);
       const isEffectivelySoldOut = Boolean(p.manualSoldOut || !avail.isAvailable);
       const prodData: Record<string, unknown> = {
         categoryId: safeId(p.categoryId),
@@ -498,9 +526,11 @@ export async function fetchPublicRestaurantStorefront(
         price: Math.round(Number(x.price || 0)),
         prepMinutes: Math.round(Number(x.prepMinutes || 10)),
         resellable: Boolean(x.resellable),
-        trackStock: Boolean(x.trackStock),
         lowStockThreshold: Math.round(Number(x.lowStockThreshold || 0)),
         manualSoldOut: Boolean(x.manualSoldOut),
+        // Le client ne gère pas le suivi fin (trackStock=false) : la disponibilité
+        // s'appuie uniquement sur active + manualSoldOut, pilotés manuellement en caisse.
+        trackStock: false,
         active: Boolean(x.active),
         accentTone: (x.accentTone || 'orange') as Product['accentTone'],
         iconKey: (x.iconKey || 'burger') as Product['iconKey'],
@@ -671,7 +701,7 @@ export function subscribePublicRestaurantStorefront(
           price: Math.round(Number(x.price || 0)),
           prepMinutes: Math.round(Number(x.prepMinutes || 10)),
           resellable: Boolean(x.resellable),
-          trackStock: Boolean(x.trackStock),
+          trackStock: false, // La disponibilité réelle est déjà calculée côté caisse dans manualSoldOut (les mouvements ne sont pas publics)
           lowStockThreshold: Math.round(Number(x.lowStockThreshold || 0)),
           manualSoldOut: Boolean(x.manualSoldOut),
           active: Boolean(x.active),
@@ -784,11 +814,12 @@ export async function submitClientOrderToCloud(
     };
     if (order.pickupTimeIso) statusPayload.pickupTimeIso = clip(order.pickupTimeIso, 40);
 
-    batch.set(orderRef, orderPayload);
-    batch.set(statusRef, statusPayload);
+    batch.set(orderRef, sanitizeForFirestore(orderPayload));
+    batch.set(statusRef, sanitizeForFirestore(statusPayload));
     await batch.commit();
     return true;
   } catch (error) {
+    console.error('Échec envoi commande client vers Firestore :', path, error);
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
@@ -830,17 +861,17 @@ export async function syncOrderStatusUpdateToCloud(
         updatedAt: serverTimestamp(),
       });
     } else {
-      batch.update(orderRef, {
+      batch.update(orderRef, sanitizeForFirestore({
         status: order.status,
         payments: order.payments.slice(0, 10),
         ...(typeof order.soldToCounterCustomer === 'boolean'
           ? { soldToCounterCustomer: order.soldToCounterCustomer }
           : {}),
         updatedAt: serverTimestamp(),
-      });
+      }));
     }
 
-    batch.update(statusRef, statusUpdate);
+    batch.update(statusRef, sanitizeForFirestore(statusUpdate));
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -924,7 +955,7 @@ export function subscribeCloudOrderStatusesForPos(
   const q = query(
     collection(fsDb, 'restaurants', restaurantId, 'orderStatus'),
     where('restaurantId', '==', restaurantId),
-    limit(50)
+    limit(500)
   );
   return onSnapshot(
     q,
@@ -952,7 +983,11 @@ export function subscribeCloudOrderStatusesForPos(
 }
 
 /**
- * Écoute en temps réel les commandes reçues pour le gérant connecté (requête bornée).
+ * Écoute en temps réel les commandes reçues pour le gérant connecté.
+ * Combine :
+ * 1) une écoute dédiée aux commandes actives (garantit que toute nouvelle commande
+ *    arrive immédiatement même si l'historique dépasse plusieurs milliers de ventes),
+ * 2) une écoute large des commandes récentes (limit 500) pour l'historique et la clôture.
  */
 export function subscribeCloudOrdersForPos(
   restaurantIdRaw: string,
@@ -961,56 +996,95 @@ export function subscribeCloudOrdersForPos(
   if (!auth.currentUser || !auth.currentUser.emailVerified) return () => {};
   const restaurantId = safeId(restaurantIdRaw);
   const path = `restaurants/${restaurantId}/orders`;
-  const q = query(
+
+  const mapDoc = (d: { id: string; data: () => Record<string, unknown> }): Order => {
+    const x = d.data();
+    return {
+      id: String(x.id || d.id),
+      restaurant_id: restaurantId,
+      ticketNumber: String(x.ticketNumber || 'APP-0000'),
+      source: (x.source || 'APP') as Order['source'],
+      type: (x.type || 'a_emporter') as Order['type'],
+      status: (x.status || 'en_attente') as OrderStatus,
+      lines: Array.isArray(x.lines) ? (x.lines as OrderLineSnapshot[]) : [],
+      subtotal: Math.round(Number(x.subtotal || 0)),
+      deliveryFee: Math.round(Number(x.deliveryFee || 0)),
+      creditApplied: Math.round(Number(x.creditApplied || 0)),
+      total: Math.round(Number(x.total || 0)),
+      payments: Array.isArray(x.payments) ? (x.payments as PaymentEntry[]) : [],
+      dayKey: String(x.dayKey || ''),
+      customerDeviceId: typeof x.customerDeviceId === 'string' ? x.customerDeviceId : undefined,
+      customerName: typeof x.customerName === 'string' ? x.customerName : undefined,
+      customerPhone: typeof x.customerPhone === 'string' ? x.customerPhone : undefined,
+      pickupTimeIso: typeof x.pickupTimeIso === 'string' ? x.pickupTimeIso : undefined,
+      deliveryDescription:
+        typeof x.deliveryDescription === 'string' ? x.deliveryDescription : undefined,
+      deliveryLat: typeof x.deliveryLat === 'number' ? x.deliveryLat : undefined,
+      deliveryLng: typeof x.deliveryLng === 'number' ? x.deliveryLng : undefined,
+      requiresPrepayment: Boolean(x.requiresPrepayment),
+      requiredAmount: Math.round(Number(x.requiredAmount || 0)),
+      lateReported: Boolean(x.lateReported),
+      soldToCounterCustomer: Boolean(x.soldToCounterCustomer),
+      cancelReason: typeof x.cancelReason === 'string' ? x.cancelReason : undefined,
+      cancelledBy: typeof x.cancelledBy === 'string' ? x.cancelledBy : undefined,
+      cashierName: typeof x.cashierName === 'string' ? x.cashierName : undefined,
+      createdAt: tsToIso(x.createdAt),
+      updatedAt: tsToIso(x.updatedAt),
+      syncStatus: 'synced',
+    };
+  };
+
+  let allCache = new Map<string, Order>();
+  let activeCache = new Map<string, Order>();
+
+  const emitMerged = () => {
+    const merged = new Map<string, Order>(allCache);
+    for (const [id, ord] of activeCache.entries()) {
+      merged.set(id, ord);
+    }
+    const list = Array.from(merged.values());
+    list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    onOrders(list);
+  };
+
+  const qAll = query(
     collection(fsDb, 'restaurants', restaurantId, 'orders'),
     where('restaurantId', '==', restaurantId),
-    limit(50)
+    limit(500)
   );
-  return onSnapshot(
-    q,
+  const qActive = query(
+    collection(fsDb, 'restaurants', restaurantId, 'orders'),
+    where('restaurantId', '==', restaurantId),
+    where('status', 'in', ['en_attente_paiement', 'en_attente', 'acceptee', 'prete']),
+    limit(200)
+  );
+
+  const unsubAll = onSnapshot(
+    qAll,
     (snap) => {
-      const mapped: Order[] = snap.docs.map((d) => {
-        const x = d.data();
-        return {
-          id: String(x.id || d.id),
-          restaurant_id: restaurantId,
-          ticketNumber: String(x.ticketNumber || 'APP-0000'),
-          source: (x.source || 'APP') as Order['source'],
-          type: (x.type || 'a_emporter') as Order['type'],
-          status: (x.status || 'en_attente') as OrderStatus,
-          lines: Array.isArray(x.lines) ? (x.lines as OrderLineSnapshot[]) : [],
-          subtotal: Math.round(Number(x.subtotal || 0)),
-          deliveryFee: Math.round(Number(x.deliveryFee || 0)),
-          creditApplied: Math.round(Number(x.creditApplied || 0)),
-          total: Math.round(Number(x.total || 0)),
-          payments: Array.isArray(x.payments) ? (x.payments as PaymentEntry[]) : [],
-          dayKey: String(x.dayKey || ''),
-          customerDeviceId: typeof x.customerDeviceId === 'string' ? x.customerDeviceId : undefined,
-          customerName: typeof x.customerName === 'string' ? x.customerName : undefined,
-          customerPhone: typeof x.customerPhone === 'string' ? x.customerPhone : undefined,
-          pickupTimeIso: typeof x.pickupTimeIso === 'string' ? x.pickupTimeIso : undefined,
-          deliveryDescription:
-            typeof x.deliveryDescription === 'string' ? x.deliveryDescription : undefined,
-          deliveryLat: typeof x.deliveryLat === 'number' ? x.deliveryLat : undefined,
-          deliveryLng: typeof x.deliveryLng === 'number' ? x.deliveryLng : undefined,
-          requiresPrepayment: Boolean(x.requiresPrepayment),
-          requiredAmount: Math.round(Number(x.requiredAmount || 0)),
-          lateReported: Boolean(x.lateReported),
-          soldToCounterCustomer: Boolean(x.soldToCounterCustomer),
-          cancelReason: typeof x.cancelReason === 'string' ? x.cancelReason : undefined,
-          cancelledBy: typeof x.cancelledBy === 'string' ? x.cancelledBy : undefined,
-          cashierName: typeof x.cashierName === 'string' ? x.cashierName : undefined,
-          createdAt: tsToIso(x.createdAt),
-          updatedAt: tsToIso(x.updatedAt),
-          syncStatus: 'synced',
-        };
-      });
-      onOrders(mapped);
+      allCache = new Map(snap.docs.map((d) => [d.id, mapDoc(d)]));
+      emitMerged();
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
+      console.warn('Écoute commandes cloud différée :', path, error);
     }
   );
+
+  const unsubActive = onSnapshot(
+    qActive,
+    (snap) => {
+      activeCache = new Map(snap.docs.map((d) => [d.id, mapDoc(d)]));
+      emitMerged();
+    },
+    (error) => {
+      console.warn('Écoute commandes actives cloud différée :', path, error);
+    }
+  );
+
+  return () => {
+    unsubAll();
+    unsubActive();
+  };
 }
 
 /**
@@ -1052,7 +1126,7 @@ export function subscribeClientOrderStatus(
       });
     },
     (error) => {
-      handleFirestoreError(error, OperationType.GET, path);
+      console.warn('Suivi statut commande temporairement indisponible :', path, error);
     }
   );
 }
@@ -1133,23 +1207,27 @@ export async function syncOrderUpsertToCloud(
     }
 
     const batch = writeBatch(fsDb);
-    batch.set(orderRef, orderPayload);
-    batch.set(doc(fsDb, 'restaurants', restaurantId, 'orderStatus', orderId), {
-      orderId,
-      restaurantId,
-      ticketNumber: clip(order.ticketNumber, MAX_LEN.ticket),
-      status: order.status,
-      lateReported: Boolean(order.lateReported),
-      ...(order.pickupTimeIso ? { pickupTimeIso: clip(order.pickupTimeIso, 40) } : {}),
-      ...(typeof order.soldToCounterCustomer === 'boolean'
-        ? { soldToCounterCustomer: order.soldToCounterCustomer }
-        : {}),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    batch.set(orderRef, sanitizeForFirestore(orderPayload));
+    batch.set(
+      doc(fsDb, 'restaurants', restaurantId, 'orderStatus', orderId),
+      sanitizeForFirestore({
+        orderId,
+        restaurantId,
+        ticketNumber: clip(order.ticketNumber, MAX_LEN.ticket),
+        status: order.status,
+        lateReported: Boolean(order.lateReported),
+        ...(order.pickupTimeIso ? { pickupTimeIso: clip(order.pickupTimeIso, 40) } : {}),
+        ...(typeof order.soldToCounterCustomer === 'boolean'
+          ? { soldToCounterCustomer: order.soldToCounterCustomer }
+          : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
     await batch.commit();
     return true;
-  } catch {
+  } catch (error) {
+    console.warn('Synchronisation vente cloud différée :', orderId, error);
     return false;
   }
 }
@@ -1409,12 +1487,12 @@ export async function fetchPosCloudRecords(restaurantIdRaw: string): Promise<{
   const restaurantId = safeId(restaurantIdRaw);
   try {
     const [expSnap, sessSnap, mvSnap, crSnap, commSnap, alertSnap] = await Promise.all([
-      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'expenses'), where('restaurantId', '==', restaurantId), limit(100))),
-      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'sessions'), where('restaurantId', '==', restaurantId), limit(60))),
-      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'stockMovements'), where('restaurantId', '==', restaurantId), limit(200))),
-      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'credits'), where('restaurantId', '==', restaurantId), limit(100))),
-      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'commissions'), where('restaurantId', '==', restaurantId), limit(60))),
-      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'alerts'), where('restaurantId', '==', restaurantId), limit(40))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'expenses'), where('restaurantId', '==', restaurantId), limit(300))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'sessions'), where('restaurantId', '==', restaurantId), limit(120))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'stockMovements'), where('restaurantId', '==', restaurantId), limit(1000))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'credits'), where('restaurantId', '==', restaurantId), limit(300))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'commissions'), where('restaurantId', '==', restaurantId), limit(120))),
+      getDocs(query(collection(fsDb, 'restaurants', restaurantId, 'alerts'), where('restaurantId', '==', restaurantId), limit(60))),
     ]);
 
     return {

@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(__dirname, 'dist', 'index.html'));
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.2';
 const DB_SCHEMA_VERSION = 4;
 
 // --- Persistent local state dir (.data/) for restarts when hosting without env/external KV ---
@@ -339,7 +339,7 @@ app.post('/api/push/send-order-event', async (req: Request, res: Response) => {
     body.url,
     targetRole === 'pos' ? '/?app=caisse' : '/?view=client'
   );
-  const requireInteraction = Boolean(body.requireInteraction);
+  const requireInteraction = body.requireInteraction !== false;
 
   if (!restaurantId || !targetRole || !title || !message) {
     res.status(400).json({ ok: false, error: 'Paramètres de notification incomplets.' });
@@ -360,6 +360,9 @@ app.post('/api/push/send-order-event', async (req: Request, res: Response) => {
     url,
     icon: targetRole === 'pos' ? '/pos-512x512.png' : '/pwa-192x192.png',
     requireInteraction,
+    silent: false,
+    renotify: true,
+    vibrate: [500, 200, 500, 200, 500, 200, 800],
   });
 
   let sent = 0;

@@ -37,6 +37,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
   const [restockQty, setRestockQty] = useState('10');
   const [restockNote, setRestockNote] = useState('Réapprovisionnement');
   const [editProduct, setEditProduct] = useState<Product | null>(null);
+  const [initialStockQty, setInitialStockQty] = useState('10');
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -66,6 +67,7 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
       iconKey: defaultPreset.iconKey,
       imageUrl: defaultPreset.url,
     });
+    setInitialStockQty('10');
   };
 
   const handlePhotoUpload = async (evt: React.ChangeEvent<HTMLInputElement>) => {
@@ -94,6 +96,10 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
       setNewCategoryName('');
     }
 
+    const existingProd = db.products.find((p) => p.id === editProduct.id && !p.deleted);
+    const needsInitialStock =
+      editProduct.trackStock &&
+      (!existingProd || (!existingProd.trackStock && !db.stockMovements.some((m) => m.productId === editProduct.id)));
     onUpsertProduct({
       ...editProduct,
       categoryId,
@@ -101,6 +107,12 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
       price: Math.max(0, Math.round(editProduct.price)),
       prepMinutes: Math.max(1, Math.round(editProduct.prepMinutes)),
     });
+    if (needsInitialStock) {
+      const startQty = Math.round(Number(initialStockQty));
+      if (Number.isFinite(startQty) && startQty > 0) {
+        onRestock(editProduct.id, startQty, 'Stock initial');
+      }
+    }
     setFeedback(`Produit « ${editProduct.name.trim()} » enregistré.`);
     setEditProduct(null);
   };
@@ -663,7 +675,44 @@ export const PosStockMenuView: React.FC<PosStockMenuViewProps> = ({
                   />
                   <span>Actif en vente</span>
                 </label>
+                <label className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2.5 sm:col-span-3">
+                  <input
+                    type="checkbox"
+                    checked={editProduct.manualSoldOut}
+                    onChange={(e) =>
+                      setEditProduct({ ...editProduct, manualSoldOut: e.target.checked })
+                    }
+                  />
+                  <span>
+                    Marqué épuisé manuellement{' '}
+                    <span className="text-[12px] text-[var(--text-secondary)]">
+                      (masqué à la vente même s’il reste du stock)
+                    </span>
+                  </span>
+                </label>
               </div>
+              {editProduct.trackStock &&
+                (!db.products.some((p) => p.id === editProduct.id && !p.deleted) ||
+                  (!db.products.find((p) => p.id === editProduct.id)?.trackStock &&
+                    !db.stockMovements.some((m) => m.productId === editProduct.id))) && (
+                <div>
+                  <label
+                    htmlFor="initial-stock-qty"
+                    className="mb-1 block text-sm font-semibold text-[var(--text-primary)]"
+                  >
+                    Stock initial (unités disponibles dès maintenant)
+                  </label>
+                  <input
+                    id="initial-stock-qty"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={initialStockQty}
+                    onChange={(e) => setInitialStockQty(e.target.value)}
+                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 font-mono-num text-sm text-[var(--text-primary)]"
+                  />
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3 pt-1">
                 {db.products.some((p) => p.id === editProduct.id && !p.deleted) ? (
                   <button

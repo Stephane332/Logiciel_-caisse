@@ -38,8 +38,16 @@ import {
 } from './services/cloudSync';
 import { parseDigitalReceiptToken, type DigitalReceiptSnapshot } from './core/receipt';
 import { syncClockWithServerApi } from './services/clock';
-import { triggerServerPushEvent } from './services/pushClient';
-import { playIncomingOrderAlert } from './services/sound';
+import { getProductAvailability } from './core/stock';
+import { formatFcfa } from './core/money';
+import { showBrowserNotification, triggerServerPushEvent } from './services/pushClient';
+import {
+  disableScreenWakeLock,
+  enableScreenWakeLock,
+  installAudioUnlock,
+  startPersistentAlertRing,
+  stopPersistentAlertRing,
+} from './services/sound';
 import { ClientApp } from './client/ClientApp';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { DesktopUpdateBanner } from './components/DesktopUpdateBanner';
@@ -82,7 +90,19 @@ function getInitialReceiptFromUrl(): DigitalReceiptSnapshot | null {
 }
 
 export default function App() {
-  const [boot] = useState(() => loadDatabaseWithIntegrityCheck());
+  const [boot] = useState(() => {
+    const loaded = loadDatabaseWithIntegrityCheck();
+    if (getInitialSurface() === 'client' && loaded.db.products.some((p) => p.trackStock)) {
+      return {
+        ...loaded,
+        db: {
+          ...loaded.db,
+          products: loaded.db.products.map((p) => ({ ...p, trackStock: false })),
+        },
+      };
+    }
+    return loaded;
+  });
   const [db, setDb] = useState<AppDatabase>(boot.db);
   const [surface, setSurface] = useState<AppSurface>(getInitialSurface);
   const [receiptSnapshot, setReceiptSnapshot] = useState<DigitalReceiptSnapshot | null>(
@@ -93,9 +113,75 @@ export default function App() {
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [cloudMessage, setCloudMessage] = useState<string | null>(null);
   const [writerLock, setWriterLock] = useState<ActiveWriterLockState | null>(null);
+  const [urgentPosAlert, setUrgentPosAlert] = useState<{
+    title: string;
+    body: string;
+  } | null>(null);
+  const knownActiveAppIdsRef = useRef<Set<string> | null>(null);
   const posDeviceId = useRef(getOrCreatePosDeviceId()).current;
   const dbRef = useRef(db);
   dbRef.current = db;
+
+  const dismissUrgentPosAlert = useCallback(() => {
+    setUrgentPosAlert(null);
+    stopPersistentAlertRing();
+    const desktop = (
+      window as { innovaDesktop?: { clearUrgentAlert?: () => void } }
+    ).innovaDesktop;
+    desktop?.clearUrgentAlert?.();
+  }, []);
+
+  const triggerUrgentPosAlert = useCallback((title: string, body: string) => {
+    setUrgentPosAlert({ title, body });
+    startPersistentAlertRing('pos_order', `🔔 ${title}`);
+    const desktop = (
+      window as {
+        innovaDesktop?: {
+          showUrgentAlert?: (payload: { title: string; body: string }) => void;
+        };
+      }
+    ).innovaDesktop;
+    desktop?.showUrgentAlert?.({ title, body });
+    void showBrowserNotification({
+      title,
+      body,
+      tag: 'innova-pos-urgent',
+      url: '/?app=caisse',
+      requireInteraction: true,
+    });
+  }, []);
+
+  // Déverrouillage audio global + écoute des messages Web Push depuis le Service Worker
+  useEffect(() => {
+    installAudioUnlock();
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (evt: MessageEvent) => {
+      if (evt.data?.type === 'INNOVA_PUSH_RECEIVED') {
+        const title = String(evt.data.title || 'Nouvelle notification');
+        const body = String(evt.data.body || '');
+        if (surface === 'pos') {
+          triggerUrgentPosAlert(title, body);
+        } else {
+          startPersistentAlertRing('client_ready', `🔔 ${title}`);
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
+  }, [surface, triggerUrgentPosAlert]);
+
+  // Maintenir l'écran allumé en mode Caisse
+  useEffect(() => {
+    if (surface === 'pos') {
+      enableScreenWakeLock();
+      return () => {
+        disableScreenWakeLock();
+      };
+    }
+    return undefined;
+  }, [surface]);
 
   // C4 — Hydratation asynchrone depuis IndexedDB (prioritaire si plus complet que localStorage)
   useEffect(() => {
@@ -236,7 +322,7 @@ export default function App() {
       onProducts: (products) => {
         handleDbChange((prev) => ({
           ...prev,
-          products,
+          products: products.map((p) => ({ ...p, trackStock: false })),
           // Ne jamais écraser les mouvements de stock locaux si la caisse partage le même navigateur
           stockMovements:
             prev.users.length === 0 && prev.restaurant.restaurant_id === targetId
@@ -309,7 +395,39 @@ export default function App() {
     if (surface !== 'pos' || !authReady || !cloudUser?.emailVerified) return;
     if (!posRestaurantId) return;
 
+    knownActiveAppIdsRef.current = null;
     const unsub = subscribeCloudOrdersForPos(posRestaurantId, (cloudOrders) => {
+      // Détection immédiate des nouvelles commandes APP (même sur l'écran de verrouillage PIN)
+      const activeAppOrders = cloudOrders.filter(
+        (o) =>
+          o.source === 'APP' &&
+          (o.status === 'en_attente' || o.status === 'en_attente_paiement')
+      );
+      if (knownActiveAppIdsRef.current === null) {
+        knownActiveAppIdsRef.current = new Set(activeAppOrders.map((o) => o.id));
+        if (activeAppOrders.length > 0) {
+          const newest = activeAppOrders[0];
+          triggerUrgentPosAlert(
+            `${activeAppOrders.length} commande${activeAppOrders.length > 1 ? 's' : ''} en attente`,
+            `${newest.ticketNumber} · ${newest.customerName || 'Client'} · ${formatFcfa(newest.total)}`
+          );
+        }
+      } else {
+        const brandNew = activeAppOrders.filter(
+          (o) => !knownActiveAppIdsRef.current!.has(o.id)
+        );
+        for (const o of activeAppOrders) {
+          knownActiveAppIdsRef.current.add(o.id);
+        }
+        if (brandNew.length > 0) {
+          const newest = brandNew[0];
+          triggerUrgentPosAlert(
+            `Nouvelle commande · ${newest.ticketNumber}`,
+            `${newest.customerName || 'Client'} · ${formatFcfa(newest.total)} (${newest.status === 'en_attente_paiement' ? 'Paiement Orange Money à vérifier' : 'À préparer'})`
+          );
+        }
+      }
+
       handleDbChange((prev) => {
         const localById = new Map(prev.orders.map((o) => [o.id, o]));
         let changed = false;
@@ -318,12 +436,16 @@ export default function App() {
         for (const co of cloudOrders) {
           const existing = localById.get(co.id);
           if (!existing) {
-            merged.unshift(co);
+            merged.push(co);
             changed = true;
           } else if (
             existing.status !== co.status ||
             existing.lateReported !== co.lateReported ||
-            existing.pickupTimeIso !== co.pickupTimeIso
+            existing.pickupTimeIso !== co.pickupTimeIso ||
+            existing.payments.length !== co.payments.length ||
+            existing.deliveryDescription !== co.deliveryDescription ||
+            existing.deliveryLat !== co.deliveryLat ||
+            existing.deliveryLng !== co.deliveryLng
           ) {
             const idx = merged.findIndex((o) => o.id === co.id);
             if (idx >= 0) {
@@ -331,6 +453,9 @@ export default function App() {
               changed = true;
             }
           }
+        }
+        if (changed) {
+          merged.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         }
         return changed ? { ...prev, orders: merged } : prev;
       });
@@ -354,7 +479,10 @@ export default function App() {
 
           changed = true;
           if (countIncreased) {
-            playIncomingOrderAlert();
+            triggerUrgentPosAlert(
+              `Paiement reconfirmé · ${o.ticketNumber}`,
+              `${o.customerName || 'Le client'} confirme avoir payé${st.paymentReferenceNote ? ` (réf. ${st.paymentReferenceNote})` : ''}.`
+            );
             newAlerts.push({
               id: `reconf-${o.id}-${nextCount}`,
               restaurant_id: prev.restaurant.restaurant_id,
@@ -465,7 +593,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('online', onReconnect);
     };
-  }, [surface, authReady, cloudUser, posRestaurantId, handleDbChange]);
+  }, [surface, authReady, cloudUser, posRestaurantId, handleDbChange, triggerUrgentPosAlert]);
 
   // Mode CAISSE : publication automatique temps réel vers le cloud à chaque changement menu/stock/réglages
   const autoSyncSignature =
@@ -491,10 +619,10 @@ export default function App() {
             dp: db.restaurant.depositPercent,
           },
           c: db.categories.map((x) => `${x.id}:${x.name}:${x.active}:${x.sortOrder}`),
-          p: db.products.map(
-            (x) =>
-              `${x.id}:${x.name}:${x.price}:${x.active}:${x.deleted ? 1 : 0}:${x.manualSoldOut ? 1 : 0}:${x.categoryId}:${x.prepMinutes}:${x.description}:${x.imageUrl?.startsWith('data:') ? 'local' : x.imageUrl || ''}`
-          ),
+          p: db.products.map((x) => {
+            const avail = getProductAvailability(x, db.stockMovements, db.orders);
+            return `${x.id}:${x.name}:${x.price}:${x.active}:${x.deleted ? 1 : 0}:${x.manualSoldOut ? 1 : 0}:${avail.isAvailable ? 1 : 0}:${x.trackStock ? 1 : 0}:${x.resellable ? 1 : 0}:${x.lowStockThreshold}:${x.categoryId}:${x.prepMinutes}:${x.description}:${x.imageUrl?.startsWith('data:') ? 'local' : x.imageUrl || ''}`;
+          }),
           s: db.stockMovements.length,
         })
       : '';
@@ -646,7 +774,11 @@ export default function App() {
             body,
             tag: `order-${order.id}-${order.status}`,
             url: `/?view=client&r=${encodeURIComponent(restId)}`,
-            requireInteraction: order.status === 'prete',
+            requireInteraction:
+              order.status === 'prete' ||
+              order.status === 'acceptee' ||
+              order.status === 'en_attente' ||
+              order.status === 'annulee',
           });
         }
       }
@@ -729,6 +861,29 @@ export default function App() {
   return (
     <ErrorBoundary>
       <MotionConfig reducedMotion={db.restaurant.reducedMotion ? 'always' : 'user'}>
+        {surface === 'pos' && urgentPosAlert && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="fixed left-1/2 top-3 z-[95] flex w-[calc(100%-24px)] max-w-2xl -translate-x-1/2 flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-white/30 bg-[#C92A2A] px-4 py-3 text-white shadow-2xl"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-extrabold leading-tight">
+                🔔 {urgentPosAlert.title}
+              </p>
+              <p className="mt-0.5 truncate text-[13px] text-white/90">
+                {urgentPosAlert.body}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={dismissUrgentPosAlert}
+              className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl bg-white px-4 text-[13px] font-extrabold text-[#C92A2A] shadow-sm transition hover:bg-white/90"
+            >
+              Arrêter la sonnerie / J’ai vu
+            </button>
+          </div>
+        )}
         {isDesktopApp() ? <DesktopUpdateBanner onBeforeInstall={() => persistDatabase(dbRef.current, false)} /> : <AppUpdateBanner
           primaryColor={db.restaurant.primaryColor}
           onBeforeReload={() => persistDatabase(dbRef.current, false)}

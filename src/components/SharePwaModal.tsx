@@ -24,6 +24,7 @@ interface SharePwaModalProps {
   publicBaseUrl?: string;
   cloudUserEmail?: string | null;
   cloudSyncing?: boolean;
+  cloudMessage?: string | null;
   cloudSyncedAt?: string;
   onUpdatePublicBaseUrl?: (url: string) => void;
   onSyncNow?: () => void;
@@ -40,6 +41,7 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
   publicBaseUrl,
   cloudUserEmail,
   cloudSyncing = false,
+  cloudMessage = null,
   cloudSyncedAt,
   onUpdatePublicBaseUrl,
   onSyncNow,
@@ -177,6 +179,11 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
                     ? `Chaque ajout, modification, suppression ou rupture de stock s’affiche aussitôt pour vos clients.${cloudSyncedAt ? ` Dernière mise à jour : ${new Date(cloudSyncedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.` : ''}`
                     : 'Connectez votre compte Google pour mettre vos plats disponibles et vos commandes à jour en direct.'}
                 </p>
+                {cloudMessage && (
+                  <p className="mt-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)]">
+                    {cloudMessage}
+                  </p>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {cloudUserEmail ? (
                     <>

@@ -80,6 +80,29 @@ export const PosSettingsView: React.FC<PosSettingsViewProps> = ({
     hasPermission(currentUser.role, 'view_backups_logs') || currentUser.role === 'gerant';
 
   const [form, setForm] = useState<RestaurantConfig>(db.restaurant);
+  // Resynchroniser les drapeaux modifiés hors formulaire (ex. Ouvert/Fermé, Affluence, Thème, URL publique)
+  useEffect(() => {
+    setForm((prev) => ({
+      ...prev,
+      isOpen: db.restaurant.isOpen,
+      surgeMode: db.restaurant.surgeMode,
+      themeMode: db.restaurant.themeMode,
+      publicBaseUrl: db.restaurant.publicBaseUrl,
+      activeWriterDevice: db.restaurant.activeWriterDevice,
+      heartbeatAt: db.restaurant.heartbeatAt,
+      cloudOwnerUid: db.restaurant.cloudOwnerUid,
+      cloudSyncedAt: db.restaurant.cloudSyncedAt,
+    }));
+  }, [
+    db.restaurant.isOpen,
+    db.restaurant.surgeMode,
+    db.restaurant.themeMode,
+    db.restaurant.publicBaseUrl,
+    db.restaurant.activeWriterDevice,
+    db.restaurant.heartbeatAt,
+    db.restaurant.cloudOwnerUid,
+    db.restaurant.cloudSyncedAt,
+  ]);
   const [confirmReset, setConfirmReset] = useState(false);
   const [legalOpen, setLegalOpen] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab>('privacy');

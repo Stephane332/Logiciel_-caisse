@@ -67,7 +67,12 @@ import {
 import { deactivateCloudMenuItem } from '../services/cloudSync';
 import { triggerJsonBackupDownload } from '../services/indexedDbStore';
 import { triggerServerPushEvent } from '../services/pushClient';
-import { playIncomingOrderAlert, playSaleSuccessSound } from '../services/sound';
+import {
+  playIncomingOrderAlert,
+  playSaleSuccessSound,
+  startPersistentAlertRing,
+  stopPersistentAlertRing,
+} from '../services/sound';
 import { PosLoginScreen } from './PosLoginScreen';
 import {
   PosOnboardingWizard,
@@ -218,13 +223,15 @@ export const PosApp: React.FC<PosAppProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [menuOpen]);
 
-  // Alerte sonore à l'arrivée d'une nouvelle commande application client
+  // Alerte sonore persistante à l'arrivée d'une nouvelle commande application client
   const pendingAppOrdersCount = db.orders.filter(
     (o) => o.source === 'APP' && (o.status === 'en_attente' || o.status === 'en_attente_paiement')
   ).length;
   useEffect(() => {
     if (pendingAppOrdersCount > prevPendingAppCountRef.current) {
-      playIncomingOrderAlert();
+      startPersistentAlertRing('pos_order', `🔔 ${pendingAppOrdersCount} commande(s)`);
+    } else if (pendingAppOrdersCount === 0 && prevPendingAppCountRef.current > 0) {
+      stopPersistentAlertRing();
     }
     prevPendingAppCountRef.current = pendingAppOrdersCount;
   }, [pendingAppOrdersCount]);
@@ -936,6 +943,17 @@ export const PosApp: React.FC<PosAppProps> = ({
 
         {/* Contenu principal */}
         <main className="min-w-0 flex-1 p-4 lg:p-5">
+          {!cloudUserEmail && (activeTab === 'vente' || activeTab === 'commandes') && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--status-warning)]/45 bg-[var(--status-warning)]/12 px-4 py-3">
+              <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                Caisse non connectée au cloud — les commandes mobiles des clients n’arriveront pas tant que votre compte Google n’est pas connecté.
+              </div>
+              <Button variant="primary" onClick={() => setShareOpen(true)}>
+                Connecter maintenant
+              </Button>
+            </div>
+          )}
+
           {otherDeviceLockedLabel && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--status-warning)]/45 bg-[var(--status-warning)]/12 px-4 py-3">
               <div className="flex items-center gap-2.5 text-[14px] font-semibold text-[var(--text-primary)]">
@@ -1111,6 +1129,8 @@ export const PosApp: React.FC<PosAppProps> = ({
                 <PosAppOrdersView
                   db={db}
                   readOnly={readOnly}
+                  cloudConnected={Boolean(cloudUserEmail)}
+                  onOpenCloudConnect={() => setShareOpen(true)}
                   onAcceptOrder={(id) => {
                     let updated: Order | undefined;
                     onDbChange((prev) => {
@@ -1388,6 +1408,7 @@ export const PosApp: React.FC<PosAppProps> = ({
         publicBaseUrl={db.restaurant.publicBaseUrl}
         cloudUserEmail={cloudUserEmail}
         cloudSyncing={cloudSyncing}
+        cloudMessage={cloudMessage}
         cloudSyncedAt={db.restaurant.cloudSyncedAt}
         onUpdatePublicBaseUrl={(url) =>
           onDbChange((prev) =>

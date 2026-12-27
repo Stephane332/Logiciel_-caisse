@@ -36,6 +36,7 @@ import {
   type PhoneNotificationPermission,
 } from '../components/ClientToast';
 import { subscribeDeviceToWebPush } from '../services/pushClient';
+import { playReadyCelebrationSound } from '../services/sound';
 
 interface ClientTrackingViewProps {
   db: AppDatabase;
@@ -412,12 +413,15 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
     ? new Date(etaMs).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
     : null;
 
+  const isQueued = currentOrder.syncStatus === 'queued';
   const statusHeadline = isCancelled
     ? 'Commande clôturée'
     : isReady
     ? 'Commande prête au comptoir'
     : isDelivered
     ? 'Commande remise — merci !'
+    : isQueued
+    ? 'En attente d’envoi au restaurant'
     : currentOrder.status === 'acceptee'
     ? 'Préparation en cours'
     : currentOrder.status === 'en_attente_paiement'
@@ -432,6 +436,8 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
     ? 'Présentez votre code ci-dessous au comptoir pour retirer votre commande.'
     : isDelivered
     ? 'Tout est terminé : votre commande a bien été remise. Vous pouvez consulter le récapitulatif ci-dessous ou passer une nouvelle commande.'
+    : isQueued
+    ? 'Votre commande est sauvegardée sur votre téléphone mais n’a pas encore atteint la caisse. Gardez internet actif : l’envoi est relancé automatiquement.'
     : currentOrder.status === 'acceptee'
     ? remainingMins !== null && etaLabel
       ? remainingMins > 0
@@ -446,6 +452,8 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
 
   const accentColor = isCancelled
     ? 'var(--status-danger)'
+    : isQueued
+    ? 'var(--status-warning)'
     : isReady || isDelivered
     ? 'var(--status-success)'
     : brand;
@@ -724,7 +732,7 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
             </div>
           </div>
 
-          {notifPerm === 'default' && (
+          {notifPerm === 'default' ? (
             <button
               type="button"
               disabled={notifBusy}
@@ -734,7 +742,23 @@ export const ClientTrackingView: React.FC<ClientTrackingViewProps> = ({
             >
               {notifBusy ? '…' : 'Activer'}
             </button>
-          )}
+          ) : notifPerm === 'granted' ? (
+            <button
+              type="button"
+              onClick={() => {
+                playReadyCelebrationSound();
+                sendClientPhoneNotification(
+                  'Test d’alerte — Innova Group',
+                  'Votre téléphone sonnera et vibrera ainsi quand votre commande sera prête.',
+                  'innova-notif-test',
+                  { sticky: true }
+                );
+              }}
+              className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3.5 py-2 text-[12.5px] font-bold text-[var(--text-primary)] transition hover:bg-[var(--surface-muted)]"
+            >
+              Tester
+            </button>
+          ) : null}
         </div>
       )}
 

@@ -143,7 +143,7 @@ test('stock: movement sum minus active reservations and conflict detection', () 
   const p = db.products.find((x) => x.id === 'prod-9')!; // stock initial = 4
   assert.equal(computeMovementStock(p.id, db.stockMovements), 4);
 
-  const availBefore = getProductAvailability(p, db.stockMovements, []);
+  const availBefore = getProductAvailability(p, db.stockMovements, [], '2026-12-21T12:10:00.000Z');
   assert.equal(availBefore.availableStock, 4);
   assert.equal(availBefore.isLowStock, true);
 
@@ -178,10 +178,15 @@ test('stock: movement sum minus active reservations and conflict detection', () 
     updatedAt: '2026-12-21T12:00:00.000Z',
     syncStatus: 'synced',
   };
-  const availReserved = getProductAvailability(p, db.stockMovements, [appOrder]);
+  const availReserved = getProductAvailability(p, db.stockMovements, [appOrder], '2026-12-21T12:10:00.000Z');
   assert.equal(availReserved.availableStock, 0);
   assert.equal(availReserved.isAvailable, false);
   assert.equal(availReserved.reason, 'out_of_stock');
+
+  // Au-delà de 24h, une réservation abandonnée n'immobilise plus le stock indéfiniment
+  const availExpiredReservation = getProductAvailability(p, db.stockMovements, [appOrder], '2026-12-23T12:10:00.000Z');
+  assert.equal(availExpiredReservation.availableStock, 4);
+  assert.equal(availExpiredReservation.isAvailable, true);
 
   // Vente hors ligne qui pousse le stock en négatif
   const negMove: StockMovement = {
@@ -196,7 +201,8 @@ test('stock: movement sum minus active reservations and conflict detection', () 
   const conflicts = detectNegativeStockConflicts(
     [p],
     [...db.stockMovements, negMove],
-    [appOrder]
+    [appOrder],
+    '2026-12-21T12:10:00.000Z'
   );
   assert.equal(conflicts.length, 1);
   assert.equal(conflicts[0].availableStock, -2);

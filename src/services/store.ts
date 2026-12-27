@@ -596,8 +596,10 @@ export function recordClientOrder(
   const nowIso = getServerNowIso();
   const dayKey = getTodayDayKey(nowIso, db.restaurant);
   const nextSeq = db.counters.APP + 1;
-  const ticketNumber = formatTicketNumber('APP', nextSeq);
   const orderId = generateUuid();
+  // Suffixe court unique pour éviter que deux téléphones génèrent le même ticket APP-0001
+  const shortTag = orderId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase();
+  const ticketNumber = `${formatTicketNumber('APP', nextSeq)}-${shortTag}`;
   const subtotal = computeSubtotal(input.lines);
   const deliveryFee = input.type === 'livraison' ? db.restaurant.deliveryFee : 0;
   const availableCredit = computeCustomerCreditBalance(db.credits, input.customer.deviceId);
@@ -658,7 +660,7 @@ export function recordClientOrder(
     paymentRequestedAt: needsOmConfirm ? nowIso : undefined,
     createdAt: nowIso,
     updatedAt: nowIso,
-    syncStatus: 'synced',
+    syncStatus: 'queued',
   };
 
   let next: AppDatabase = {

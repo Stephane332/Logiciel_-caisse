@@ -2,10 +2,57 @@
 // Sert le dossier dist/ en local sur 127.0.0.1 pour préserver les chemins absolus (/src/assets/...)
 // et la persistance localStorage entre les mises à jour.
 
-const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ipcMain, shell } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('node:crypto');
+const webpush = require('web-push');
+
+// --- Clés VAPID pour les notifications push (générées une fois, persistées) ---
+const VAPID_FILE = path.join(app.getPath('userData'), 'vapid.json');
+let vapidKeys;
+try {
+  if (fs.existsSync(VAPID_FILE)) {
+    vapidKeys = JSON.parse(fs.readFileSync(VAPID_FILE, 'utf8'));
+    if (!vapidKeys.publicKey || !vapidKeys.privateKey) throw new Error('clés invalides');
+  } else {
+    throw new Error('fichier absent');
+  }
+} catch {
+  vapidKeys = webpush.generateVAPIDKeys();
+  try { fs.writeFileSync(VAPID_FILE, JSON.stringify(vapidKeys), 'utf8'); } catch {}
+}
+webpush.setVapidDetails('mailto:stephanesawdogo@gmail.com', vapidKeys.publicKey, vapidKeys.privateKey);
+
+// --- Abonnements push stockés localement (fichier JSON dans userData) ---
+const SUBS_FILE = path.join(app.getPath('userData'), 'push-subs.json');
+const pushSubs = new Map(); // id -> {id, restaurantId, role, deviceId, subscription, updatedAt}
+const MAX_SUBSCRIPTIONS = 2000;
+
+function hashEndpoint(endpoint) {
+  return crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 32);
+}
+function loadPushSubs() {
+  try {
+    if (!fs.existsSync(SUBS_FILE)) return;
+    const parsed = JSON.parse(fs.readFileSync(SUBS_FILE, 'utf8'));
+    if (!Array.isArray(parsed)) return;
+    for (const item of parsed.slice(0, MAX_SUBSCRIPTIONS)) {
+      if (item && item.id && item.restaurantId && (item.role === 'client' || item.role === 'pos') && item.deviceId && item.subscription && item.subscription.endpoint && item.subscription.keys && item.subscription.keys.p256dh && item.subscription.keys.auth) {
+        pushSubs.set(item.id, item);
+      }
+    }
+  } catch {}
+}
+function persistPushSubs() {
+  try {
+    const tmp = `${SUBS_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(Array.from(pushSubs.values())), { mode: 0o600 });
+    fs.renameSync(tmp, SUBS_FILE);
+  } catch {}
+}
+loadPushSubs();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -128,9 +175,174 @@ function registerDesktopIpc() {
     updater.quitAndInstall(false, true);
     return true;
   });
+
+  // Alertes persistantes Windows (nouvelles commandes / relances paiement / retards)
+  let activeDesktopNotif = null;
+  ipcMain.handle('innova:show-urgent-alert', (_evt, payload) => {
+    const title = String((payload && payload.title) || 'Innova Group — Nouvelle commande').slice(0, 120);
+    const body = String((payload && payload.body) || 'Une commande client vient d’arriver.').slice(0, 260);
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.flashFrame(true);
+      }
+      if (Notification.isSupported()) {
+        if (activeDesktopNotif) {
+          try { activeDesktopNotif.close(); } catch {}
+        }
+        const notif = new Notification({
+          title,
+          body,
+          urgency: 'critical',
+          timeoutType: 'never',
+          silent: false,
+          icon: path.join(__dirname, '..', 'public', 'pwa-512x512.png'),
+        });
+        notif.on('click', () => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show();
+            mainWindow.focus();
+            mainWindow.flashFrame(false);
+          }
+        });
+        activeDesktopNotif = notif;
+        notif.show();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  ipcMain.on('innova:clear-urgent-alert', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.flashFrame(false);
+    }
+    if (activeDesktopNotif) {
+      try { activeDesktopNotif.close(); } catch {}
+      activeDesktopNotif = null;
+    }
+  });
 }
 
 const FIXED_POS_PORTS = [47821, 47822, 47823, 47824, 47825, 47826, 47827, 47828, 47829, 47830];
+
+// --- Helpers API push -------------------------------------------------------
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      try { resolve(body ? JSON.parse(body) : {}); } catch { resolve({}); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+function handleApiPush(req, res, relPath) {
+  const method = req.method;
+  const subPath = relPath.slice('/api/push/'.length);
+
+  (async () => {
+    if (subPath === 'public-key' && method === 'GET') {
+      sendJson(res, 200, { publicKey: vapidKeys.publicKey });
+      return;
+    }
+    if (subPath === 'subscribe' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const restaurantId = body.restaurantId;
+      const deviceId = body.deviceId;
+      const role = body.role === 'pos' ? 'pos' : body.role === 'client' ? 'client' : null;
+      const sub = body.subscription;
+      if (!restaurantId || !deviceId || !role || !sub || typeof sub.endpoint !== 'string') {
+        sendJson(res, 400, { ok: false, error: 'Abonnement push invalide.' });
+        return;
+      }
+      const id = hashEndpoint(sub.endpoint);
+      if (!pushSubs.has(id) && pushSubs.size >= MAX_SUBSCRIPTIONS) {
+        const oldestKey = pushSubs.keys().next().value;
+        if (oldestKey) pushSubs.delete(oldestKey);
+      }
+      pushSubs.set(id, {
+        id,
+        restaurantId,
+        role,
+        deviceId,
+        subscription: {
+          endpoint: sub.endpoint,
+          keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
+        },
+        updatedAt: new Date().toISOString(),
+      });
+      persistPushSubs();
+      sendJson(res, 200, { ok: true, id });
+      return;
+    }
+    if (subPath === 'unsubscribe' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+      if (endpoint && pushSubs.delete(hashEndpoint(endpoint))) {
+        persistPushSubs();
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+    if (subPath === 'send-order-event' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const restaurantId = body.restaurantId;
+      const targetRole = body.targetRole;
+      const targetDeviceId = body.targetDeviceId ? String(body.targetDeviceId) : null;
+      const title = String(body.title || 'Innova Group').slice(0, 120);
+      const message = String(body.body || 'Mise à jour de commande.').slice(0, 260);
+      const tag = String(body.tag || 'innova-order-event').slice(0, 64);
+      const url = typeof body.url === 'string' && body.url.startsWith('/') ? body.url : (targetRole === 'pos' ? '/?app=caisse' : '/?view=client');
+      const requireInteraction = Boolean(body.requireInteraction);
+
+      const targets = [];
+      for (const entry of pushSubs.values()) {
+        if (entry.restaurantId !== restaurantId || entry.role !== targetRole) continue;
+        if (targetRole === 'client' && targetDeviceId && entry.deviceId !== targetDeviceId) continue;
+        targets.push(entry);
+      }
+
+      const payloadJson = JSON.stringify({
+        title,
+        body: message,
+        tag,
+        url,
+        icon: targetRole === 'pos' ? '/pos-512x512.png' : '/client-icon.svg',
+        requireInteraction: body.requireInteraction !== false,
+        silent: false,
+        vibrate: [500, 200, 500, 200, 500, 200, 800],
+        renotify: true,
+      });
+
+      let sent = 0;
+      for (const target of targets) {
+        try {
+          await webpush.sendNotification(target.subscription, payloadJson, { TTL: 3600 });
+          sent += 1;
+        } catch (err) {
+          const statusCode = err && typeof err.statusCode === 'number' ? err.statusCode : 0;
+          if (statusCode === 404 || statusCode === 410) {
+            pushSubs.delete(target.id);
+          }
+        }
+      }
+      persistPushSubs();
+      sendJson(res, 200, { ok: true, sent, targeted: targets.length });
+      return;
+    }
+    sendJson(res, 404, { ok: false, error: 'Route API non trouvée.' });
+  })().catch((err) => {
+    sendJson(res, 500, { ok: false, error: err.message || 'Erreur serveur.' });
+  });
+}
 
 function listenOnStablePort(srv, ports) {
   return new Promise((resolve, reject) => {
@@ -163,6 +375,13 @@ function startStaticServer(distDir) {
     const srv = http.createServer((req, res) => {
       const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
       let relPath = decodeURIComponent(reqUrl.pathname);
+
+      // Routes API push (notifications Web Push) — gérées avant les fichiers statiques
+      if (relPath.startsWith('/api/push/')) {
+        void handleApiPush(req, res, relPath);
+        return;
+      }
+
       if (relPath === '/') relPath = '/index.html';
 
       const targetPath = path.resolve(resolvedRoot, '.' + relPath);

@@ -288,7 +288,7 @@ export const SharePwaModal: React.FC<SharePwaModalProps> = ({
                       type="url"
                       value={baseUrlInput}
                       onChange={(e) => setBaseUrlInput(e.target.value)}
-                      placeholder="https://votre-restaurant.web.app"
+                      placeholder="https://innova-group-caisse.web.app"
                       className="min-h-[46px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--brand)] focus:outline-none"
                     />
                     <button

@@ -130,6 +130,33 @@ function registerDesktopIpc() {
   });
 }
 
+const FIXED_POS_PORTS = [47821, 47822, 47823, 47824, 47825, 47826, 47827, 47828, 47829, 47830];
+
+function listenOnStablePort(srv, ports) {
+  return new Promise((resolve, reject) => {
+    const tryPort = (index) => {
+      const port = index < ports.length ? ports[index] : 0;
+      const onError = (err) => {
+        srv.removeListener('listening', onListening);
+        if (err && err.code === 'EADDRINUSE' && index < ports.length) {
+          tryPort(index + 1);
+          return;
+        }
+        reject(err);
+      };
+      const onListening = () => {
+        srv.removeListener('error', onError);
+        const addr = srv.address();
+        resolve({ server: srv, port: addr.port });
+      };
+      srv.once('error', onError);
+      srv.once('listening', onListening);
+      srv.listen(port, '127.0.0.1');
+    };
+    tryPort(0);
+  });
+}
+
 function startStaticServer(distDir) {
   return new Promise((resolve, reject) => {
     const resolvedRoot = path.resolve(distDir);
@@ -147,9 +174,10 @@ function startStaticServer(distDir) {
 
       const sendFile = (filePath) => {
         const ext = path.extname(filePath).toLowerCase();
+        const isMutable = ext === '.html' || ext === '.webmanifest' || relPath === '/sw.js' || relPath === '/registerSW.js';
         res.writeHead(200, {
           'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-          'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000',
+          'Cache-Control': isMutable ? 'no-cache' : 'public, max-age=31536000',
         });
         fs.createReadStream(filePath).pipe(res);
       };
@@ -163,11 +191,7 @@ function startStaticServer(distDir) {
       });
     });
 
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      resolve({ server: srv, port: addr.port });
-    });
+    listenOnStablePort(srv, FIXED_POS_PORTS).then(resolve, reject);
   });
 }
 
@@ -235,7 +259,52 @@ async function createWindow() {
     },
   });
 
+  const isAuthPopupUrl = (rawUrl) => {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'about:' && rawUrl === 'about:blank') return true;
+      if (parsed.protocol !== 'https:') return false;
+      const host = parsed.hostname.toLowerCase();
+      return (
+        host === 'accounts.google.com' ||
+        host === 'apis.google.com' ||
+        host === 'precise-marker-4g33w.firebaseapp.com' ||
+        host.endsWith('.firebaseapp.com') ||
+        host.endsWith('.web.app')
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  mainWindow.webContents.on('did-create-window', (childWindow) => {
+    const cleanUa = childWindow.webContents.getUserAgent().replace(/\s*Electron\/[^\s]+/gi, '');
+    childWindow.webContents.setUserAgent(cleanUa);
+    childWindow.webContents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('tel:')) {
+        shell.openExternal(url);
+      }
+      return { action: 'deny' };
+    });
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    // Préserver window.opener pour la connexion Google Firebase Auth (signInWithPopup)
+    if (isAuthPopupUrl(url)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          autoHideMenuBar: true,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      };
+    }
     if (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('tel:')) {
       shell.openExternal(url);
     }

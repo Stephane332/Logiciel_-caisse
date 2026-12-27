@@ -87,19 +87,27 @@ function tsToIso(value: unknown): string {
   return new Date().toISOString();
 }
 
+export const DEFAULT_PUBLIC_STOREFRONT_URL = 'https://innova-group-caisse.web.app';
+
 export function buildPublicClientUrl(restaurantId: string, customBaseUrl?: string): string {
-  const candidate = customBaseUrl?.trim() || (
-    typeof window !== 'undefined' ? window.location.origin : ''
-  );
-  try {
-    const url = new URL(candidate);
-    if (url.protocol !== 'https:' || url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]') return '';
-    url.search = '';
-    url.hash = '';
-    return url.toString().replace(/\/+$/, '') + '/?view=client&r=' + encodeURIComponent(safeId(restaurantId));
-  } catch {
-    return '';
+  const candidates = [
+    customBaseUrl?.trim(),
+    typeof window !== 'undefined' ? window.location.origin : '',
+    DEFAULT_PUBLIC_STOREFRONT_URL,
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol !== 'https:' || url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]') continue;
+      url.search = '';
+      url.hash = '';
+      return url.toString().replace(/\/+$/, '') + '/?view=client&r=' + encodeURIComponent(safeId(restaurantId));
+    } catch {
+      continue;
+    }
   }
+  return '';
 }
 
 export function getRequestedRestaurantIdFromUrl(): string | null {

@@ -235,14 +235,22 @@ export function buildDigitalReceiptUrl(
   >,
   fallbackOrigin?: string
 ): string {
-  const base =
-    config.publicBaseUrl && config.publicBaseUrl.trim().startsWith('http')
-      ? config.publicBaseUrl.trim().replace(/\/+$/, '')
-      : fallbackOrigin && fallbackOrigin.startsWith('http')
-      ? fallbackOrigin.replace(/\/+$/, '')
-      : typeof window !== 'undefined'
-      ? window.location.origin
-      : 'https://innovagroup.app';
+  const isPublicHttps = (raw?: string) => {
+    if (!raw) return false;
+    try {
+      const u = new URL(raw.trim());
+      return u.protocol === 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1' && u.hostname !== '[::1]';
+    } catch {
+      return false;
+    }
+  };
+  const base = isPublicHttps(config.publicBaseUrl)
+    ? config.publicBaseUrl!.trim().replace(/\/+$/, '')
+    : isPublicHttps(fallbackOrigin)
+    ? fallbackOrigin!.trim().replace(/\/+$/, '')
+    : typeof window !== 'undefined' && isPublicHttps(window.location.origin)
+    ? window.location.origin.replace(/\/+$/, '')
+    : 'https://innova-group-caisse.web.app';
 
   const token = encodeDigitalReceiptToken(order, config);
   return `${base}/?view=client&r=${encodeURIComponent(config.restaurant_id)}&receipt=${encodeURIComponent(token)}`;

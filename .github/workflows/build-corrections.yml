@@ -16,6 +16,8 @@ jobs:
           node-version: '22'
       - name: Installer les dependances
         run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Lancer les tests metier
+        run: npm test
       - name: Compiler la boutique
         run: npm run build
       - uses: actions/checkout@v4
@@ -25,13 +27,13 @@ jobs:
         shell: pwsh
         working-directory: published
         run: |
-          if (git ls-remote --heads origin boutique-build-2.3.0) { exit 0 }
+          if (Test-Path ./dist) { Remove-Item -Recurse -Force ./dist }
           Copy-Item -Path ../dist -Destination ./dist -Recurse
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f dist
-          git commit -m "Compiled storefront 2.3.0"
-          git push origin HEAD:refs/heads/boutique-build-2.3.0
+          git commit -m "Compiled storefront 2.3.1"
+          git push --force origin HEAD:refs/heads/boutique-build-2.3.1
       - name: Installer les outils de compilation Windows
         run: npm install --no-save --legacy-peer-deps --no-audit --no-fund electron@33 electron-builder@25
       - name: Compiler la caisse
@@ -40,11 +42,14 @@ jobs:
         shell: pwsh
         working-directory: published
         run: |
+          if (Test-Path ./recette) { Remove-Item -Recurse -Force ./recette }
           New-Item -ItemType Directory -Path ./recette -Force | Out-Null
           Copy-Item -Path ../release/*.exe,../release/*.yml,../release/*.blockmap -Destination ./recette
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f recette
-          git commit -m "Windows installer for acceptance"
-          git push origin HEAD:refs/heads/installateur-recette-2.3.0
+          git commit -m "Windows installer 2.3.1 for acceptance"
+          git push --force origin HEAD:refs/heads/installateur-recette-2.3.1
       - uses: actions/upload-artifact@v4
         with:
           name: Innova-Group-Recette-Windows

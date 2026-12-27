@@ -12,7 +12,7 @@ files:
 extraMetadata:
   name: innova-group-pos
   productName: Innova Group
-  version: 2.3.0
+  version: 2.3.1
   description: Caisse hors ligne et gestion fast-food Innova Group
   author: Sawadogo Ange Stéphane <stephanesawdogo@gmail.com>
   main: electron/main.cjs
